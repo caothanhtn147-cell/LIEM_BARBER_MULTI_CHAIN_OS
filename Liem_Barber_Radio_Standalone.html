@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Liem Barber Shop — Chicano Vintage Radio 24/7</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @keyframes spin-slow { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .animate-spin-slow { animation: spin-slow 4s linear infinite; }
+    .paused { animation-play-state: paused; }
+  </style>
+</head>
+<body class="bg-[#0a0d14] text-slate-100 min-h-screen flex items-center justify-center p-4 font-sans selection:bg-amber-500 selection:text-black">
+  <div class="w-full max-w-xl bg-gradient-to-b from-[#141824] via-[#0e121a] to-black border-2 border-amber-500/70 rounded-3xl p-6 shadow-2xl space-y-5">
+    <div class="flex items-center justify-between border-b border-slate-800 pb-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 font-bold text-xs">RADIO</div>
+        <div>
+          <h1 class="text-base font-black uppercase text-amber-300 tracking-wider">Liem Barber Chicano Radio Live</h1>
+          <div class="flex items-center gap-2 mt-0.5">
+            <span class="text-[10px] bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 px-2 py-0.5 rounded font-mono font-bold">LIVE 24/7</span>
+            <span class="text-xs text-slate-400 font-mono">10 Dai Phat Thanh Live Toan Cau (My, Nhat, Au)</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center gap-4 shadow-inner">
+      <div class="relative shrink-0">
+        <div id="vinylDisc" class="w-16 h-16 rounded-full bg-gradient-to-tr from-stone-950 via-neutral-900 to-stone-800 border-2 border-amber-500 shadow-lg flex items-center justify-center animate-spin-slow paused">
+          <div class="w-12 h-12 rounded-full border border-stone-800 flex items-center justify-center">
+            <div class="w-6 h-6 rounded-full bg-amber-500 border border-black flex items-center justify-center text-[8px] font-black text-black">LIEM</div>
+          </div>
+        </div>
+      </div>
+      <div class="flex-1 min-w-0 space-y-1">
+        <div id="currentName" class="text-sm font-black text-amber-300 truncate">West Coast G-Funk & LA Hip-Hop</div>
+        <div id="currentState" class="text-xs text-amber-400/90 font-mono font-bold truncate">California (Los Angeles, USA)</div>
+        <div id="currentGenre" class="text-[11px] text-slate-400 truncate">2Pac • Dr. Dre • Snoop Dogg • Warren G</div>
+      </div>
+      <button id="playBtn" class="w-12 h-12 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400 text-black font-black flex items-center justify-center shadow-lg shadow-amber-500/25 hover:scale-105 transition shrink-0 text-xs">PLAY</button>
+    </div>
+    <div class="space-y-2">
+      <div class="flex items-center justify-between text-xs text-slate-400 font-bold uppercase tracking-wider">
+        <span>Chon dai phat truc tiep (10 Tram Live):</span>
+        <span class="text-[10px] text-amber-400 font-mono">Cuon xem them v</span>
+      </div>
+      <div id="channelList" class="space-y-2 max-h-64 overflow-y-auto pr-1"></div>
+    </div>
+    <div class="pt-4 border-t border-slate-800 flex items-center justify-between gap-4">
+      <div class="flex-1 flex items-center gap-3">
+        <button id="muteBtn" class="text-amber-400 hover:text-white text-xs font-bold">VOL</button>
+        <input type="range" id="volSlider" min="0" max="1" step="0.05" value="0.85" class="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-500">
+        <span id="volText" class="text-xs font-mono text-amber-400 w-8 text-right">85%</span>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <select id="sleepSelect" class="bg-slate-950 border border-slate-800 rounded-lg py-1.5 px-2 text-xs text-slate-300 outline-none">
+          <option value="0">Tat hen gio</option>
+          <option value="15">Hen tat 15p</option>
+          <option value="30">Hen tat 30p</option>
+          <option value="60">Hen tat 60p</option>
+        </select>
+      </div>
+    </div>
+  </div>
+  <audio id="audioEl" crossOrigin="anonymous"></audio>
+  <script>
+    const CHANNELS = [
+      { id: 'ca_gfunk', name: 'West Coast G-Funk & LA Hip-Hop', state: 'California (Los Angeles, USA)', genre: '2Pac • Dr. Dre • Snoop Dogg • Warren G', desc: 'Ban sac bo Tay phong tran, synth cao vut & bass 808 dac trung', url: 'https://sensihiphop.radioca.st/stream', badge: 'USA LA' },
+      { id: 'tx_chicano', name: 'Chicano Oldies & Lowrider Soul', state: 'Texas (Austin & San Antonio, USA)', genre: 'Brown-Eyed Soul • Tejano Oldies • Cruising Hits', desc: 'Ban sac van hoa Chicano xe co mui tran, ken Latin & ballad hoai niem', url: 'https://ithaca.cdnstream.com/1113_96', badge: 'USA TX' },
+      { id: 'la_dublab', name: 'Dublab Los Angeles Underground', state: 'California (Los Angeles, USA)', genre: 'Underground Beat Scene • Experimental Hip-Hop • Vinyl', desc: 'Tram phat thanh nghe thuat doc ban cua nghe si ngam Los Angeles', url: 'https://dublab.out.airtime.pro/dublab_a', badge: 'USA LA' },
+      { id: 'sf_lounge', name: 'Vintage Lounge 50s-70s Gentleman', state: 'California (San Francisco, USA)', genre: 'Exotica • Classic Vintage • Gentleman Jazz', desc: 'Khong gian quy ong co dien thap nien 50s-70s lich thiep', url: 'https://ice5.somafm.com/illstreet-128-aac', badge: 'USA SF' },
+      { id: 'ca_jazz', name: 'Smooth Jazz & Classic Blues', state: 'California (Monterey, USA)', genre: 'Smooth Jazz • Midnight Blues • Soul Saxophone', desc: 'Giai dieu saxophone em diu phuc vu khach cat toc & dap khan nong', url: 'https://smoothjazz.cdnstream1.com/2585_64.aac', badge: 'USA CA' },
+      { id: 'sf_lofi', name: 'Downtown Lo-Fi Chill Beats', state: 'California (San Francisco, USA)', genre: 'Downtempo • Lo-Fi ChillHop • Instrumental', desc: 'Thu gian toi da cho khach khi cao mat & goi dau duong sinh', url: 'https://ice5.somafm.com/groovesalad-128-aac', badge: 'USA SF' },
+      { id: 'jp_tokyo', name: 'Tokyo Shibuya Gangz & J-Rap', state: 'Tokyo (Shibuya, Japan)', genre: 'Tokyo BoomBap • Japanese Gangz Rap • Asian Street Beats', desc: 'Van hoa duong pho Harajuku, beat gay & phong cach Barber Chau A', url: 'https://ice5.somafm.com/defcon-128-aac', badge: 'JAPAN' },
+      { id: 'uk_london', name: 'London Underground Drill & UK Grime', state: 'London (Soho, UK)', genre: 'UK Drill • London Grime • Heavy Sub-Bass 808', desc: 'Phong cach duong pho London bui bam, gat gong va day nang luong', url: 'https://ice5.somafm.com/cliqhop-128-aac', badge: 'UK' },
+      { id: 'fr_paris', name: 'Paris Vintage Jazz Manouche & Gypsy', state: 'Paris (Montmartre, France)', genre: 'Gypsy Jazz • French Vintage Swing • Django Style', desc: 'Giai dieu guitar go lang tu Paris co dien, tinh te va quy phai', url: 'https://jazz-wr01.ice.infomaniak.ch/jazz-wr01-128.mp3', badge: 'FRANCE' },
+      { id: 'br_rio_samba', name: 'Rio Samba, Bossa & Latin Grooves', state: 'Rio de Janeiro (Brazil & South America)', genre: 'Brazilian Samba • Bossa Nova • Afro-Cuban • Latin', desc: 'Vu khuc Samba & Bossa Nova ruc lua Nam My phong khoang, soi dong', url: 'https://ice5.somafm.com/bossa-128-aac', badge: 'BRAZIL' }
+    ];
+    let currentIdx = 0; let isPlaying = false; let sleepTimerId = null;
+    const audioEl = document.getElementById('audioEl');
+    function renderChannels() {
+      const container = document.getElementById('channelList');
+      container.innerHTML = CHANNELS.map((ch, idx) => {
+        const isSel = idx === currentIdx;
+        return '<button onclick="selectChannel(' + idx + ')" class="w-full p-3 rounded-xl border text-left transition flex items-center justify-between gap-3 ' + (isSel ? 'bg-amber-500/20 border-amber-500 text-white font-bold' : 'bg-slate-900/60 border-slate-800 text-slate-300 hover:border-slate-700 hover:bg-slate-900') + '"><div class="min-w-0 space-y-0.5"><div class="flex items-center gap-2"><span class="text-xs font-bold text-amber-300 truncate">' + ch.name + '</span><span class="text-[9px] bg-slate-800 text-amber-400 border border-amber-500/30 px-1.5 py-0.5 rounded font-mono font-bold shrink-0">' + ch.badge + '</span></div><div class="text-[10px] text-slate-400 truncate">' + ch.desc + '</div></div><div class="w-12 h-7 rounded-lg flex items-center justify-center transition shrink-0 text-xs font-bold ' + (isSel && isPlaying ? 'bg-amber-500 text-black' : 'bg-slate-800 text-slate-400') + '">' + (isSel && isPlaying ? 'PAUSE' : 'PLAY') + '</div></button>';
+      }).join('');
+    }
+    function selectChannel(idx) {
+      currentIdx = idx; const ch = CHANNELS[idx];
+      document.getElementById('currentName').innerText = ch.name;
+      document.getElementById('currentState').innerText = ch.state;
+      document.getElementById('currentGenre').innerText = ch.genre;
+      renderChannels();
+      if (isPlaying) { audioEl.src = ch.url; audioEl.play().catch(() => {}); }
+    }
+    function togglePlay() {
+      isPlaying = !isPlaying; const ch = CHANNELS[currentIdx];
+      const btn = document.getElementById('playBtn'); const disc = document.getElementById('vinylDisc');
+      if (isPlaying) {
+        btn.innerText = 'PAUSE'; disc.classList.remove('paused');
+        audioEl.src = ch.url; audioEl.play().catch(() => {});
+      } else {
+        btn.innerText = 'PLAY'; disc.classList.add('paused'); audioEl.pause();
+      }
+      renderChannels();
+    }
+    document.getElementById('playBtn').addEventListener('click', togglePlay);
+    document.getElementById('muteBtn').addEventListener('click', () => { audioEl.muted = !audioEl.muted; });
+    document.getElementById('volSlider').addEventListener('input', (e) => {
+      audioEl.volume = parseFloat(e.target.value);
+      document.getElementById('volText').innerText = Math.round(e.target.value * 100) + '%';
+    });
+    document.getElementById('sleepSelect').addEventListener('change', (e) => {
+      if (sleepTimerId) clearTimeout(sleepTimerId);
+      const m = parseInt(e.target.value);
+      if (m > 0) {
+        sleepTimerId = setTimeout(() => {
+          if (isPlaying) togglePlay();
+          document.getElementById('sleepSelect').value = '0';
+        }, m * 60 * 1000);
+      }
+    });
+    renderChannels();
+    selectChannel(0);
+  </script>
+</body>
+</html>
