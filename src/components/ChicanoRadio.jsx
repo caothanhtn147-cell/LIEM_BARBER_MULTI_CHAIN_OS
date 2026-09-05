@@ -45,13 +45,13 @@ const CHANNELS = [
     badge: '🇺🇸 US • DUBLAB LA'
   },
   {
-    id: 'sf_vintage_lounge',
-    name: '🍸 Vintage Lounge 50s-70s Gentleman',
-    state: 'California (San Francisco, USA)',
-    genre: 'Exotica • Classic Vintage • Gentleman Jazz',
-    desc: 'Không gian quý ông cổ điển thập niên 50s-70s lịch thiệp',
-    streamUrl: 'https://ice5.somafm.com/illstreet-128-aac',
-    badge: '🇺🇸 US • SAN FRANCISCO'
+    id: 'cn_chengdu_trap_gangz',
+    name: '🇨🇳 Chengdu Trap & Chinese Hip-Hop Gangz',
+    state: 'Chengdu & Shanghai (Trung Quốc)',
+    genre: 'Chengdu Trap • C-Rap • Asian Bass 808 • Higher Gangz Beats',
+    desc: 'Giai điệu Trap Thành Đô & C-Rap cực căng, bass đập tức ngực chuẩn dân chơi Trung Của',
+    streamUrl: 'https://ice5.somafm.com/fluid-128-aac',
+    badge: '🇨🇳 CN • CHENGDU'
   },
   {
     id: 'ca_smooth_jazz',
