@@ -10,8 +10,9 @@ Scope: Local Workspace `BARBERPRO_CREATOR_OS` Only
 - 💫 **60fps Fluid Transition & Micro-Haptic Click (v5.6)**:
   - Chuyển tab siêu mượt 60fps không giật lag bằng phần cứng (`will-change: opacity, transform`).
   - Âm thanh xúc giác vi mô `playHapticClick` giả lập tiếng cơ học đồng hồ Thụy Sỹ êm ái khi bấm tab và phím chức năng.
-- 📻 **Chicano Vintage Luxury Radio (v5.8 - 10 Global Live Stations)**:
-  - 100% Live Stream trực tiếp 24/7 từ các trạm phát thanh Hoa Kỳ, Nhật Bản, Trung Quốc (Thành Đô Trap / C-Rap Dân Chơi), Nam Mỹ Samba và Châu Âu.
+- 📻 **Chicano Vintage Luxury Radio (v5.9 - 10 Global Live Stations)**:
+  - 100% Live Stream trực tiếp 24/7 phi thương mại, 0 quảng cáo.
+  - Bổ sung đài **Hồng Kông & C-Pop Nghĩa Khí Huynh Đệ** (Người Trong Giang Hồ, Bến Thượng Hải, TVB Classics), đài **California Vocal Hits** (100% ca sĩ hát), và đài **Việt Rap & Urban Underground**.
   - Danh sách kênh thiết kế dạng cuộn tinh gọn (`max-h-64 overflow-y-auto`) đồng bộ 100% trên cả Desktop và Phone.
 - Author of Strategy & Operating Manual: **Cao Nhật Thanh**.
 - 20+ Real Branches (TP.HCM, Hà Nội, Biên Hòa).

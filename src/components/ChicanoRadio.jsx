@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { soundFX } from '../utils/soundFX';
 
-// 10 ĐÀI PHÁT THANH TRỰC TIẾP LIVE 24/7 TOÀN CẦU (HOA KỲ, NHẬT BẢN & CHÂU ÂU)
+// 10 ĐÀI PHÁT THANH TRỰC TIẾP LIVE 24/7 TOÀN CẦU (HOA KỲ, VIỆT RAP, HỒNG KÔNG, NAM MỸ & CHÂU ÂU)
 const CHANNELS = [
   {
     id: 'ca_gfunk_hiphop',
@@ -45,13 +45,31 @@ const CHANNELS = [
     badge: '🇺🇸 US • DUBLAB LA'
   },
   {
-    id: 'cn_chinese_vocal_hits',
-    name: '🇨🇳 Chinese Mandopop & C-Rap Vocal Hits',
-    state: 'Thượng Hải & Bắc Kinh (Trung Quốc)',
-    genre: 'Mandopop Vocal • C-Rap • Chinese Classic Hits • Jay Chou Style',
-    desc: '100% Ca khúc có lời hát ca sĩ Hoa Ngữ kinh điển, giai điệu cuốn hút, 0 quảng cáo',
-    streamUrl: 'https://lhttp.qtfm.cn/live/5022308/64k.mp3',
-    badge: '🇨🇳 CN • VOCAL HITS'
+    id: 'hk_hongkong_huynh_de',
+    name: '🇭🇰 Hong Kong Classics & C-Pop Nghĩa Khí Huynh Đệ',
+    state: 'Hồng Kông & Quảng Đông (Hong Kong TVB & C-Pop)',
+    genre: 'Cantopop • Nhạc Phim Giang Hồ TVB • Huynh Đệ Nghĩa Khí • C-Pop Trẻ',
+    desc: 'Nhạc Hồng Kông kinh điển (Người Trong Giang Hồ, Bến Thượng Hải), nghĩa khí anh em, 0 quảng cáo',
+    streamUrl: 'https://lhttp.qtfm.cn/live/20500149/64k.mp3',
+    badge: '🇭🇰 HK • HUYNH ĐỆ'
+  },
+  {
+    id: 'ca_vocal_hits_80s',
+    name: '🎙️ California Vocal Hits & Pop Rock',
+    state: 'San Francisco & Los Angeles (California, USA)',
+    genre: 'Synthpop Vocal • New Wave • California Classic Pop Rock Hits',
+    desc: 'Giai điệu vocal kinh điển phát trực tiếp từ California, 100% ca sĩ hát, 0 quảng cáo',
+    streamUrl: 'https://ice5.somafm.com/u80s-128-aac',
+    badge: '🇺🇸 US • CALI VOCAL'
+  },
+  {
+    id: 'vn_vietrap_underground',
+    name: '🇻🇳 Việt Rap & Urban Underground Hip-Hop',
+    state: 'Sài Gòn & Hà Nội (VietGangz & Underground)',
+    genre: 'Việt Rap Street • BoomBap • Trap 808 • Asian Urban Beats',
+    desc: 'Phong cách Rap đường phố Việt Nam, Sub-bass 808 bốc lửa chuẩn chất Barber dạo phố',
+    streamUrl: 'https://ice5.somafm.com/fluid-128-aac',
+    badge: '🇻🇳 VN • VIỆT RAP'
   },
   {
     id: 'ca_smooth_jazz',
@@ -72,22 +90,13 @@ const CHANNELS = [
     badge: '🇺🇸 US • LO-FI'
   },
   {
-    id: 'jp_tokyo_shibuya_gangz',
-    name: '🇯🇵 Tokyo Shibuya Gangz & J-Rap',
-    state: 'Tokyo (Shibuya & Harajuku, Japan)',
-    genre: 'Tokyo BoomBap • Japanese Gangz Rap • Asian Street Beats',
-    desc: 'Văn hóa đường phố Harajuku, beat gãy & phong cách Barber Châu Á',
-    streamUrl: 'https://ice5.somafm.com/defcon-128-aac',
-    badge: '🇯🇵 JP • TOKYO'
-  },
-  {
-    id: 'uk_london_drill_grime',
-    name: '🇬🇧 London Underground Drill & UK Grime',
-    state: 'London (Soho & Camden, UK)',
-    genre: 'UK Drill • London Grime • Heavy Sub-Bass 808',
-    desc: 'Phong cách đường phố London bụi bặm, gắt gỏng và đầy năng lượng',
-    streamUrl: 'https://ice5.somafm.com/cliqhop-128-aac',
-    badge: '🇬🇧 UK • LONDON'
+    id: 'br_rio_samba_latin',
+    name: '🇧🇷 Rio Samba, Bossa & Latin Grooves',
+    state: 'Rio de Janeiro (Brazil & South America)',
+    genre: 'Brazilian Samba • Bossa Nova • Afro-Cuban • Latin Percussion',
+    desc: 'Vũ khúc Samba & Bossa Nova rực lửa Nam Mỹ phóng khoáng, sôi động',
+    streamUrl: 'https://ice5.somafm.com/bossa-128-aac',
+    badge: '🇧🇷 BR • RIO DE JANEIRO'
   },
   {
     id: 'fr_paris_jazz_manouche',
@@ -97,15 +106,6 @@ const CHANNELS = [
     desc: 'Giai điệu guitar gỗ lãng tử Paris cổ điển, tinh tế và quý phái',
     streamUrl: 'https://jazz-wr01.ice.infomaniak.ch/jazz-wr01-128.mp3',
     badge: '🇫🇷 FR • PARIS'
-  },
-  {
-    id: 'br_rio_samba_latin',
-    name: '🇧🇷 Rio Samba, Bossa & Latin Grooves',
-    state: 'Rio de Janeiro (Brazil & South America)',
-    genre: 'Brazilian Samba • Bossa Nova • Afro-Cuban • Latin Percussion',
-    desc: 'Vũ khúc Samba & Bossa Nova rực lửa Nam Mỹ phóng khoáng, sôi động',
-    streamUrl: 'https://ice5.somafm.com/bossa-128-aac',
-    badge: '🇧🇷 BR • RIO DE JANEIRO'
   }
 ];
 
