@@ -45,13 +45,13 @@ const CHANNELS = [
     badge: '🇺🇸 US • DUBLAB LA'
   },
   {
-    id: 'cn_chengdu_trap_gangz',
-    name: '🇨🇳 Chengdu Trap & Chinese Hip-Hop Gangz',
-    state: 'Chengdu & Shanghai (Trung Quốc)',
-    genre: 'Chengdu Trap • C-Rap • Asian Bass 808 • Higher Gangz Beats',
-    desc: 'Giai điệu Trap Thành Đô & C-Rap cực căng, bass đập tức ngực chuẩn dân chơi Trung Của',
-    streamUrl: 'https://ice5.somafm.com/fluid-128-aac',
-    badge: '🇨🇳 CN • CHENGDU'
+    id: 'cn_chinese_vocal_hits',
+    name: '🇨🇳 Chinese Mandopop & C-Rap Vocal Hits',
+    state: 'Thượng Hải & Bắc Kinh (Trung Quốc)',
+    genre: 'Mandopop Vocal • C-Rap • Chinese Classic Hits • Jay Chou Style',
+    desc: '100% Ca khúc có lời hát ca sĩ Hoa Ngữ kinh điển, giai điệu cuốn hút, 0 quảng cáo',
+    streamUrl: 'https://lhttp.qtfm.cn/live/5022308/64k.mp3',
+    badge: '🇨🇳 CN • VOCAL HITS'
   },
   {
     id: 'ca_smooth_jazz',
