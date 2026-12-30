@@ -1,63 +1,143 @@
+@import './fonts.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --surface-ink: #12100E;
+  --surface-leather: #1C1815;
+  --surface-walnut: #26201B;
+  --border-brass: rgba(200, 157, 84, 0.24);
+  --border-subtle: rgba(243, 235, 221, 0.10);
+  --text-ivory: #F3EBDD;
+  --text-parchment: #B5A895;
+  --accent-brass: #C89D54;
+  --accent-oxblood: #9E2A2B;
+  --status-sage: #4E9F6E;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  color-scheme: dark;
+}
+
 @layer base {
-  * {
-    border-color: #1f293d;
+  html {
+    background-color: var(--surface-ink);
+    color: var(--text-ivory);
+    -webkit-tap-highlight-color: transparent;
+    text-size-adjust: 100%;
+    overscroll-behavior-y: none;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--surface-ink);
+    color: var(--text-ivory);
+    overflow-x: clip;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  /* Prevent iOS Safari auto-zoom on form controls */
+  @media (pointer: coarse) {
+    input, select, textarea {
+      font-size: 16px;
+    }
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-brass);
+    outline-offset: 2px;
+  }
+
+  button, a, [role="button"] {
+    touch-action: manipulation;
   }
 }
 
-/* Custom Scrollbar */
+/* Custom themed scrollbar */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
-
 ::-webkit-scrollbar-track {
-  background: #0a0d14;
+  background: var(--surface-ink);
 }
-
 ::-webkit-scrollbar-thumb {
-  background: #1f293d;
+  background: #3A312A;
   border-radius: 9999px;
 }
-
 ::-webkit-scrollbar-thumb:hover {
-  background: #f59e0b;
+  background: var(--accent-brass);
 }
 
-.glass-panel {
-  background: rgba(18, 24, 36, 0.85);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(245, 158, 11, 0.15);
+/* Tactile press feedback (composite-only, instant pointer-down) */
+.btn-tactile {
+  transition: transform 90ms var(--ease-out), background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  user-select: none;
+}
+.btn-tactile:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
-.glass-card {
-  background: rgba(18, 24, 36, 0.6);
-  backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+/* Safe-area utility classes */
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
 }
 
-.gold-gradient-text {
-  background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 50%, #d97706 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+/* Tabular financial numerals */
+.num-tabular {
+  font-variant-numeric: tabular-nums;
 }
 
-.gold-glow {
-  box-shadow: 0 0 25px rgba(245, 158, 11, 0.25);
+/* Subtle classic barber-stripe hairline (2px top accent, non-animated) */
+.barber-hairline {
+  height: 2px;
+  background: repeating-linear-gradient(
+    90deg,
+    #9E2A2B 0px,
+    #9E2A2B 28px,
+    #F3EBDD 28px,
+    #F3EBDD 40px,
+    #C89D54 40px,
+    #C89D54 68px,
+    #1C1815 68px,
+    #1C1815 80px
+  );
+  opacity: 0.72;
 }
 
-.gold-glow-sm {
-  box-shadow: 0 0 12px rgba(245, 158, 11, 0.18);
-}
-
-/* 60fps Fluid View Transition (Zero-Lag & Hardware-Accelerated) */
-@keyframes fluidViewEnter {
+/* Authored Focal Moment: Heritage Ticket Stamp (runs once on mount) */
+@keyframes heritageStamp {
   0% {
     opacity: 0;
-    transform: translateY(6px) scale(0.995);
+    transform: scale(1.16) rotate(-4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-2deg);
+  }
+}
+
+.heritage-stamp {
+  animation: heritageStamp 380ms var(--ease-out) both;
+}
+
+/* Modal entrance (no retained transform on page wrapper; modal is in document.body portal) */
+@keyframes modalFadeIn {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
   }
   100% {
     opacity: 1;
@@ -65,7 +145,85 @@
   }
 }
 
-.fluid-view-enter {
-  animation: fluidViewEnter 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  will-change: opacity, transform;
+.modal-enter {
+  animation: modalFadeIn 180ms var(--ease-out) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .heritage-stamp,
+  .modal-enter,
+  .btn-tactile {
+    animation: none !important;
+    transition: opacity 100ms ease, background-color 100ms ease, border-color 100ms ease !important;
+    transform: none !important;
+  }
+}
+
+/* =========================================================
+   DEDICATED 58mm / 80mm THERMAL RECEIPT PRINT STYLESHEET
+   Hides entire application UI; prints crisp black-on-white bill
+   ========================================================= */
+@media print {
+  @page {
+    margin: 2mm;
+    size: auto;
+  }
+
+  html, body {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: auto !important;
+  }
+
+  #root,
+  .no-print {
+    display: none !important;
+  }
+
+  #thermal-print-portal {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    background: #FFFFFF !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+  }
+
+  #thermal-print-portal > div {
+    background: #FFFFFF !important;
+    border: none !important;
+    border-radius: 0 !important;
+    max-height: none !important;
+    max-width: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+  }
+
+  #thermal-print-portal > div > div {
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+
+  #thermal-print-sheet {
+    display: block !important;
+    width: 100% !important;
+    max-width: var(--thermal-width, 80mm) !important;
+    margin: 0 auto !important;
+    padding: 4mm 2mm !important;
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    font-family: "Be Vietnam Pro", system-ui, sans-serif !important;
+  }
+
+  #thermal-print-sheet * {
+    color: #000000 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
 }

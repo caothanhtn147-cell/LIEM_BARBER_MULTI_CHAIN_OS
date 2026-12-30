@@ -1,12 +1,15 @@
 {
-  "name": "LIEM BARBER SHOP — SINCE 2015 OS",
+  "id": "/",
+  "name": "LIEM BARBER SHOP — Since 2015 OS",
   "short_name": "Liêm Barber",
-  "description": "LIEM BARBER SHOP Multi-Chain & Creator Operating System Since 2015",
-  "start_url": "/",
+  "description": "Hệ thống đặt lịch, POS bàn thợ và vận hành chuỗi 21 chi nhánh Liem Barber Shop — Since 2015.",
+  "start_url": "/book",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#0a0d14",
-  "theme_color": "#0a0d14",
-  "orientation": "portrait",
+  "orientation": "any",
+  "background_color": "#12100E",
+  "theme_color": "#12100E",
+  "lang": "vi-VN",
   "icons": [
     {
       "src": "/icon-192.png",
@@ -23,7 +26,8 @@
     {
       "src": "/apple-touch-icon.png",
       "sizes": "180x180",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }

@@ -1,0 +1,15 @@
+name = "liem-barber-v6-api"
+main = "src/index.ts"
+compatibility_date = "2026-09-01"
+
+[vars]
+ALLOWED_ORIGIN = "https://liembarbershop-os.pages.dev"
+EINVOICE_MODE = "sandbox"
+
+# Configure via `wrangler secret put`:
+# - JWT_SIGNING_SECRET
+# - SUPABASE_URL
+# - SUPABASE_SERVICE_ROLE_KEY
+# - VNPAY_HASH_SECRET
+# - MOMO_SECRET_KEY
+# - SEPAY_WEBHOOK_TOKEN

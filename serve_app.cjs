@@ -2,50 +2,122 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const PORT = 5174;
-const DIST_DIR = path.join(__dirname, 'dist');
+const PORT = Number(process.env.PORT || 5174);
+const HOST = process.env.HOST || '127.0.0.1';
+const DIST_DIR = fs.realpathSync(path.resolve(__dirname, 'dist'));
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=UTF-8',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-  '.json': 'application/json',
+  '.js': 'text/javascript; charset=UTF-8',
+  '.mjs': 'text/javascript; charset=UTF-8',
+  '.css': 'text/css; charset=UTF-8',
+  '.json': 'application/json; charset=UTF-8',
+  '.xml': 'application/xml; charset=UTF-8',
+  '.txt': 'text/plain; charset=UTF-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
-  '.woff2': 'font/woff2'
+  '.woff2': 'font/woff2',
 };
 
+const STATIC_EXTS = new Set(Object.keys(MIME_TYPES));
+
+function sendSecurityHeaders(res, relPath) {
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self)');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'"
+  );
+  // Only content-hashed /assets/* and immutable /fonts/* receive long-lived immutable cache
+  const isImmutable = relPath.startsWith('assets/') || relPath.startsWith('fonts/');
+  res.setHeader(
+    'Cache-Control',
+    isImmutable ? 'public, max-age=31536000, immutable' : 'public, max-age=0, must-revalidate'
+  );
+}
+
 const server = http.createServer((req, res) => {
-  let safePath = path.normalize(decodeURIComponent(req.url.split('?')[0]));
-  if (safePath === '/') safePath = '/index.html';
-
-  let filePath = path.join(DIST_DIR, safePath);
-
-  // SPA Fallback: if file doesn't exist, serve index.html
-  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-    filePath = path.join(DIST_DIR, 'index.html');
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { 'Content-Type': 'text/plain; charset=UTF-8' });
+    res.end('Method Not Allowed');
+    return;
   }
 
-  const ext = path.extname(filePath).toLowerCase();
-  const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+  let pathname;
+  try {
+    const rawUrl = (req.url || '/').split('?')[0];
+    pathname = decodeURIComponent(rawUrl);
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=UTF-8' });
+    res.end('Bad Request');
+    return;
+  }
 
-  fs.readFile(filePath, (err, content) => {
-    if (err) {
-      res.writeHead(500, { 'Content-Type': 'text/plain' });
-      res.end('Internal Server Error: ' + err.message);
+  if (pathname.includes('\0')) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=UTF-8' });
+    res.end('Bad Request');
+    return;
+  }
+
+  const normalized = path.posix.normalize(pathname).replace(/^\/+/, '');
+  let targetPath = path.resolve(DIST_DIR, normalized || 'index.html');
+
+  const rel = path.relative(DIST_DIR, targetPath);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=UTF-8' });
+    res.end('Forbidden');
+    return;
+  }
+
+  const requestedExt = path.extname(targetPath).toLowerCase();
+  const exists = fs.existsSync(targetPath) && fs.statSync(targetPath).isFile();
+
+  if (!exists) {
+    if (requestedExt && STATIC_EXTS.has(requestedExt)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=UTF-8' });
+      res.end('Not Found');
       return;
     }
+    targetPath = path.join(DIST_DIR, 'index.html');
+  }
 
-    res.writeHead(200, {
-      'Content-Type': contentType,
-      'Cache-Control': 'no-cache'
-    });
-    res.end(content);
+  // Symlink escape guard via realpath
+  let realTarget;
+  try {
+    realTarget = fs.realpathSync(targetPath);
+  } catch {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=UTF-8' });
+    res.end('Not Found');
+    return;
+  }
+  const realRel = path.relative(DIST_DIR, realTarget);
+  if (realRel.startsWith('..') || path.isAbsolute(realRel)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=UTF-8' });
+    res.end('Forbidden');
+    return;
+  }
+
+  const ext = path.extname(realTarget).toLowerCase();
+  const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+
+  fs.readFile(realTarget, (err, content) => {
+    if (err) {
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=UTF-8' });
+      res.end('Internal Server Error');
+      return;
+    }
+    sendSecurityHeaders(res, realRel.replace(/\\/g, '/'));
+    res.writeHead(200, { 'Content-Type': contentType });
+    if (req.method === 'HEAD') res.end();
+    else res.end(content);
   });
 });
 
-server.listen(PORT, () => {
-  console.log(`[BARBERPRO OS] Running at http://localhost:${PORT}`);
+server.listen(PORT, HOST, () => {
+  console.log(`[LIEM BARBER OS V6.0] Serving securely at http://${HOST}:${PORT}`);
 });
