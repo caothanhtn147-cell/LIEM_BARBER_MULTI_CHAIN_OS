@@ -16,7 +16,7 @@ import {
 import { Booking, Branch, CityKey, Locale, ServiceItem, StaffAccount } from '../core/types';
 import { BRAND_PROFILE, CANONICAL_ORIGIN } from '../core/seedData';
 import { createBookingTransactional } from '../core/db';
-import { formatVnd, generateBookingSlots, getNextVnDates } from '../core/time';
+import { formatVnd, generateBookingSlots, getNextVnDates, getVnBusinessDate, getVnClockTime } from '../core/time';
 import { t } from '../core/i18n';
 import { tactileAudio } from '../core/audio';
 
@@ -58,8 +58,19 @@ export const BookingSurface: React.FC<BookingSurfaceProps> = ({
   );
   const nextDates = useMemo(() => getNextVnDates(5), []);
   const allSlots = useMemo(() => generateBookingSlots(), []);
-  const [selectedDate, setSelectedDate] = useState<string>(nextDates[0] ?? '');
-  const [selectedSlot, setSelectedSlot] = useState<string>('17:00');
+  const vnToday = getVnBusinessDate();
+  const vnNowHm = getVnClockTime();
+  const isSlotPast = (dateStr: string, slot: string): boolean =>
+    dateStr < vnToday || (dateStr === vnToday && slot <= vnNowHm);
+  const firstOpenDate = useMemo(() => {
+    const todayHasOpen = allSlots.some((s) => !isSlotPast(nextDates[0] ?? vnToday, s));
+    return todayHasOpen ? (nextDates[0] ?? vnToday) : (nextDates[1] ?? nextDates[0] ?? vnToday);
+  }, [allSlots, nextDates, vnToday, vnNowHm]);
+  const [selectedDate, setSelectedDate] = useState<string>(firstOpenDate);
+  const [selectedSlot, setSelectedSlot] = useState<string>(() => {
+    const firstValid = allSlots.find((s) => !isSlotPast(firstOpenDate, s));
+    return firstValid ?? '09:00';
+  });
   const [preferredStylistId, setPreferredStylistId] = useState<string>('');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -73,6 +84,13 @@ export const BookingSurface: React.FC<BookingSurfaceProps> = ({
   const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
   const [manualCopyUrl, setManualCopyUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isSlotPast(selectedDate, selectedSlot)) {
+      const nextValid = allSlots.find((s) => !isSlotPast(selectedDate, s));
+      if (nextValid) setSelectedSlot(nextValid);
+    }
+  }, [selectedDate, selectedSlot, allSlots]);
 
   useEffect(() => {
     if (initialBranchId && branches.some((b) => b.id === initialBranchId)) {
@@ -168,6 +186,7 @@ export const BookingSurface: React.FC<BookingSurfaceProps> = ({
       const code = err instanceof Error ? err.message : '';
       if (code === 'SLOT_FULL') setErrorMsg(t(locale, 'errSlotFull'));
       else if (code === 'SLOT_STYLIST_TAKEN') setErrorMsg(t(locale, 'errStylistTaken'));
+      else if (code === 'PAST_TIME_SLOT') setErrorMsg(t(locale, 'errPastSlot'));
       else if (code === 'PDPL_CONSENT_REQUIRED') setErrorMsg(t(locale, 'errConsent'));
       else if (code === 'INVALID_PHONE') setErrorMsg(t(locale, 'errPhone'));
       else setErrorMsg(code || 'Không thể đặt lịch lúc này.');
@@ -468,23 +487,25 @@ export const BookingSurface: React.FC<BookingSurfaceProps> = ({
             <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2 mb-4">
               {allSlots.map((slot) => {
                 const used = slotOccupancy.get(slot) ?? 0;
+                const past = isSlotPast(selectedDate, slot);
                 const full = selectedBranch ? used >= selectedBranch.chairsCount : false;
-                const active = selectedSlot === slot;
+                const disabled = past || full;
+                const active = selectedSlot === slot && !disabled;
                 return (
                   <button
                     key={slot}
                     type="button"
-                    disabled={full}
+                    disabled={disabled}
                     onClick={() => setSelectedSlot(slot)}
                     className={`btn-tactile h-11 rounded-xl border text-xs font-mono font-semibold num-tabular ${
-                      full
+                      disabled
                         ? 'bg-heritage-ink/50 border-heritage-ivory/5 text-heritage-muted line-through cursor-not-allowed'
                         : active
                           ? 'bg-heritage-brass text-heritage-ink border-heritage-brass'
                           : 'bg-heritage-ink text-heritage-ivory border-heritage-ivory/15 hover:border-heritage-brass/40'
                     }`}
                   >
-                    {full ? t(locale, 'slotFullLabel') : slot}
+                    {full ? t(locale, 'slotFullLabel') : past ? t(locale, 'slotPassedLabel') : slot}
                   </button>
                 );
               })}

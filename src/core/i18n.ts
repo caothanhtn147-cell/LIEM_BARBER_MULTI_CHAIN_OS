@@ -63,6 +63,8 @@ export const DICT = {
     errName: 'Vui lòng nhập họ tên để tiệm gọi mời vào ghế.',
     errSlotFull: 'Khung giờ này tại chi nhánh đã kín ghế, vui lòng chọn giờ kế tiếp.',
     errStylistTaken: 'Thợ bạn chọn đã có lịch ở khung giờ này, hãy chọn thợ khác hoặc đổi giờ.',
+    errPastSlot: 'Khung giờ này đã qua so với giờ hiện tại Việt Nam, vui lòng chọn giờ kế tiếp hoặc ngày mai.',
+    slotPassedLabel: 'Đã qua',
 
     // Staff Auth
     authTitle: 'Xác Thực Nhân Sự Nội Bộ',
@@ -111,6 +113,8 @@ export const DICT = {
     posTodayCollected: 'Đã thu hôm nay',
     posAssistantLabel: 'Thợ phụ chia 30%',
     posNoneAssistant: 'Không có thợ phụ',
+    posSplitCashLabel: 'Tiền mặt (₫)',
+    posSplitCardLabel: 'Thẻ POS (₫) — phần còn lại chuyển VietQR',
 
     // Receipt Modal
     receiptModalTitle: 'Hóa Đơn Nhiệt & VietQR EMVCo',
@@ -137,6 +141,8 @@ export const DICT = {
     hqImportBtn: 'Kiểm Tra & Khôi Phục Toàn Vẹn',
     hqDryRunOk: 'Chữ ký HMAC hợp lệ — sẵn sàng khôi phục nguyên tử',
     hqConfirmRestore: 'Xác Nhận Ghi Đè Khôi Phục',
+    hqCommToday: 'Hôm nay',
+    hqCommAll: 'Toàn kỳ',
 
     // Queue TV
     queueTitle: 'BẢNG THEO DÕI GHẾ CẮT TRỰC TIẾP',
@@ -205,6 +211,8 @@ export const DICT = {
     errName: 'Please enter your name so our host can greet you.',
     errSlotFull: 'This time slot is fully booked at this branch. Please select another time.',
     errStylistTaken: 'Your selected barber is already booked at this time. Pick another barber or slot.',
+    errPastSlot: 'This time slot has already passed in Vietnam time. Please pick a later slot or tomorrow.',
+    slotPassedLabel: 'Past',
 
     authTitle: 'Internal Staff Authentication',
     authSub: 'Role and branch scoped access. Plaintext PINs are never stored or rendered in production.',
@@ -251,6 +259,8 @@ export const DICT = {
     posTodayCollected: 'Collected today',
     posAssistantLabel: 'Assistant 30% split',
     posNoneAssistant: 'No assistant',
+    posSplitCashLabel: 'Cash portion (VND)',
+    posSplitCardLabel: 'Card POS portion (VND) — remainder via VietQR',
 
     receiptModalTitle: 'Thermal Receipt & EMVCo VietQR',
     receiptPrintBtn: 'Print Receipt Now',
@@ -275,6 +285,8 @@ export const DICT = {
     hqImportBtn: 'Verify & Dry-Run Restore',
     hqDryRunOk: 'HMAC signature verified — ready for atomic restore',
     hqConfirmRestore: 'Confirm Atomic Restore',
+    hqCommToday: 'Today',
+    hqCommAll: 'All-time',
 
     queueTitle: 'LIVE CHAIR & QUEUE BOARD',
     queueNowServing: 'NOW SERVING',

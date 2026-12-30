@@ -3,11 +3,47 @@ import { AuthSession, AuthSessionSchema, StaffAccount, StaffRole, SurfaceRoute }
 const PBKDF2_ITERATIONS = 100_000;
 const SESSION_STORAGE_KEY = 'LIEM_V6_AUTH_SESSION';
 const EPHEMERAL_SECRET_KEY = 'LIEM_V6_SESSION_SECRET';
+const LOCKOUT_STORAGE_KEY = 'LIEM_V6_PIN_LOCKOUTS';
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8-hour shift session
 const MAX_PIN_ATTEMPTS = 5;
 const LOCKOUT_MS = 30_000;
 
 const pinAttempts = new Map<string, { count: number; lockedUntil: number }>();
+let memoryFallbackSecret: string | null = null;
+
+function readAttemptState(staffId: string): { count: number; lockedUntil: number } | undefined {
+  const mem = pinAttempts.get(staffId);
+  if (typeof localStorage === 'undefined') return mem;
+  try {
+    const raw = localStorage.getItem(LOCKOUT_STORAGE_KEY);
+    if (!raw) return mem;
+    const all = JSON.parse(raw) as Record<string, { count: number; lockedUntil: number }>;
+    const stored = all[staffId];
+    if (!stored) return mem;
+    if (!mem || stored.lockedUntil >= mem.lockedUntil || stored.count >= mem.count) {
+      pinAttempts.set(staffId, stored);
+      return stored;
+    }
+  } catch {
+    // ignore malformed localStorage state
+  }
+  return mem;
+}
+
+function persistAttemptState(staffId: string, state: { count: number; lockedUntil: number } | null): void {
+  if (state) pinAttempts.set(staffId, state);
+  else pinAttempts.delete(staffId);
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const raw = localStorage.getItem(LOCKOUT_STORAGE_KEY);
+    const all = raw ? (JSON.parse(raw) as Record<string, { count: number; lockedUntil: number }>) : {};
+    if (state) all[staffId] = state;
+    else delete all[staffId];
+    localStorage.setItem(LOCKOUT_STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // ignore quota errors
+  }
+}
 
 function toHex(buf: ArrayBuffer | Uint8Array): string {
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
@@ -42,13 +78,14 @@ export async function derivePinHash(pin: string, salt: string): Promise<string> 
 export async function verifyStaffPin(pin: string, account: StaffAccount): Promise<boolean> {
   if (!account.active) return false;
   const now = Date.now();
-  const state = pinAttempts.get(account.id);
+  const state = readAttemptState(account.id);
   if (state && state.lockedUntil > now) {
     return false;
   }
+  const baseCount = state && state.lockedUntil > 0 && state.lockedUntil <= now ? 0 : (state?.count ?? 0);
   if (!/^\d{4,8}$/.test(pin.trim())) {
-    const nextCount = (state?.count ?? 0) + 1;
-    pinAttempts.set(account.id, {
+    const nextCount = baseCount + 1;
+    persistAttemptState(account.id, {
       count: nextCount,
       lockedUntil: nextCount >= MAX_PIN_ATTEMPTS ? now + LOCKOUT_MS : 0,
     });
@@ -57,10 +94,10 @@ export async function verifyStaffPin(pin: string, account: StaffAccount): Promis
   const candidate = await derivePinHash(pin.trim(), account.pinSalt);
   const ok = timingSafeEqualHex(candidate, account.pinHash);
   if (ok) {
-    pinAttempts.delete(account.id);
+    persistAttemptState(account.id, null);
   } else {
-    const nextCount = (state?.count ?? 0) + 1;
-    pinAttempts.set(account.id, {
+    const nextCount = baseCount + 1;
+    persistAttemptState(account.id, {
       count: nextCount,
       lockedUntil: nextCount >= MAX_PIN_ATTEMPTS ? now + LOCKOUT_MS : 0,
     });
@@ -70,6 +107,13 @@ export async function verifyStaffPin(pin: string, account: StaffAccount): Promis
 
 export function resetPinRateLimitForTests(): void {
   pinAttempts.clear();
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.removeItem(LOCKOUT_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }
 }
 
 export async function computeHmacSha256(message: string, secret: string): Promise<string> {
@@ -86,7 +130,14 @@ export async function computeHmacSha256(message: string, secret: string): Promis
 }
 
 function getOrCreateTabSecret(): string {
-  if (typeof sessionStorage === 'undefined') return 'vitest-ephemeral-session-key';
+  if (typeof sessionStorage === 'undefined') {
+    if (!memoryFallbackSecret) {
+      const bytes = new Uint8Array(32);
+      crypto.getRandomValues(bytes);
+      memoryFallbackSecret = toHex(bytes);
+    }
+    return memoryFallbackSecret;
+  }
   let secret = sessionStorage.getItem(EPHEMERAL_SECRET_KEY);
   if (!secret) {
     const bytes = new Uint8Array(32);

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Eye, EyeOff, KeyRound, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { AuthSession, Locale, StaffAccount } from '../core/types';
 import { createSignedSession, verifyStaffPin } from '../core/auth';
+import { authenticateStaffCloud } from '../core/cloudSync';
 import { t } from '../core/i18n';
 import { tactileAudio } from '../core/audio';
 
@@ -45,6 +46,8 @@ export const StaffAuthGate: React.FC<StaffAuthGateProps> = ({
         return;
       }
       const session = await createSignedSession(account);
+      // Exchange PIN for Cloudflare Workers HS256 JWT before triggering initial outbox flush (graceful offline fallback)
+      await authenticateStaffCloud(account.id, pin.trim()).catch(() => null);
       tactileAudio.playSuccess();
       setPin('');
       onAuthenticated(session);

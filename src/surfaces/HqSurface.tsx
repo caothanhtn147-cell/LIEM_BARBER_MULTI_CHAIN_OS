@@ -67,6 +67,7 @@ export const HqSurface: React.FC<HqSurfaceProps> = ({
   const [activeTab, setActiveTab] = useState<HqTab>('overview');
   const [branchSearch, setBranchSearch] = useState('');
   const [standeeBranchId, setStandeeBranchId] = useState(branches[0]?.id ?? 'b_q1');
+  const [commissionPeriod, setCommissionPeriod] = useState<'today' | 'all'>('today');
 
   // HMAC Backup / Restore state
   const [backupPassphrase, setBackupPassphrase] = useState('');
@@ -112,7 +113,11 @@ export const HqSurface: React.FC<HqSurfaceProps> = ({
 
   const commissionSummary = useMemo(() => {
     const byStaff = new Map<string, { gross: number; commission: number; tips: number; entries: number }>();
-    for (const c of commissions) {
+    const scoped =
+      commissionPeriod === 'today'
+        ? commissions.filter((c) => c.businessDate === today)
+        : commissions;
+    for (const c of scoped) {
       const prev = byStaff.get(c.staffId) ?? { gross: 0, commission: 0, tips: 0, entries: 0 };
       prev.gross += c.grossAmount;
       prev.commission += c.commissionAmount;
@@ -124,7 +129,7 @@ export const HqSurface: React.FC<HqSurfaceProps> = ({
       staff: s,
       stats: byStaff.get(s.id) ?? { gross: 0, commission: 0, tips: 0, entries: 0 },
     }));
-  }, [staff, commissions]);
+  }, [staff, commissions, commissionPeriod, today]);
 
   const handleExportBackup = async () => {
     setBackupError(null);
@@ -309,10 +314,28 @@ export const HqSurface: React.FC<HqSurfaceProps> = ({
 
           {activeTab === 'commissions' && (
             <section className="bg-heritage-leather border border-heritage-ivory/10 rounded-2xl p-4">
-              <h2 className="font-display text-lg font-bold text-heritage-ivory mb-3 flex items-center gap-2">
-                <FileSpreadsheet className="w-5 h-5 text-heritage-brass" aria-hidden="true" />
-                <span>Sổ Hoa Hồng Nhân Sự (Định Danh Chuẩn Theo Staff ID)</span>
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h2 className="font-display text-lg font-bold text-heritage-ivory flex items-center gap-2">
+                  <FileSpreadsheet className="w-5 h-5 text-heritage-brass" aria-hidden="true" />
+                  <span>{t(locale, 'hqTabCommissions')}</span>
+                </h2>
+                <div className="inline-flex rounded-lg border border-heritage-ivory/15 bg-heritage-ink p-1">
+                  {(['today', 'all'] as const).map((period) => (
+                    <button
+                      key={period}
+                      type="button"
+                      onClick={() => setCommissionPeriod(period)}
+                      className={`btn-tactile px-3 h-8 rounded-md text-xs font-semibold ${
+                        commissionPeriod === period
+                          ? 'bg-heritage-brass text-heritage-ink'
+                          : 'text-heritage-parchment hover:text-heritage-ivory'
+                      }`}
+                    >
+                      {period === 'today' ? t(locale, 'hqCommToday') : t(locale, 'hqCommAll')}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-sm">
                   <thead>

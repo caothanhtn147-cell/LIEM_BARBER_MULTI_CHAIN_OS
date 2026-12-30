@@ -9,7 +9,7 @@ import {
   verifyStaffPin,
 } from '../src/core/auth';
 import { SEED_STAFF } from '../src/core/seedData';
-import { computeTicketCommissions, verifyBackupEnvelope } from '../src/core/db';
+import { computeTicketCommissions, deriveBackupHmacKey, verifyBackupEnvelope } from '../src/core/db';
 import { PosTicket } from '../src/core/types';
 
 describe('PBKDF2 Auth, Rate Limiting, RBAC, Warranty Commission & HMAC Backup', () => {
@@ -135,11 +135,42 @@ describe('PBKDF2 Auth, Rate Limiting, RBAC, Warranty Commission & HMAC Backup', 
       auditEvents: [],
     };
     const pass = 'titanium_backup_secret';
-    const hmacSha256 = await computeHmacSha256(JSON.stringify(payload), pass);
+    const kdfKey = await deriveBackupHmacKey(pass);
+    const hmacSha256 = await computeHmacSha256(JSON.stringify(payload), kdfKey);
     const validRaw = JSON.stringify({ format: 'LIEM_BARBER_OS_BACKUP_V6', hmacSha256, payload });
 
     expect((await verifyBackupEnvelope(validRaw, pass)).valid).toBe(true);
     expect((await verifyBackupEnvelope(validRaw, 'wrong_passphrase')).valid).toBe(false);
     expect((await verifyBackupEnvelope('{}', pass)).valid).toBe(false);
+
+    // Foreign-key violation check: branch referencing unknown taxpayerId MUST be rejected
+    const badFkPayload = {
+      ...payload,
+      branches: [
+        {
+          id: 'b_orphan',
+          code: 'ORPH',
+          city: 'hcm',
+          cityName: 'HCM',
+          name: 'Orphan',
+          shortName: 'Orphan',
+          address: '123',
+          phone: '0900000000',
+          googleMapUrl: 'https://maps.google.com/?q=51+Dang+Dung+HCM',
+          chairsCount: 2,
+          targetDailyRevenue: 1000000,
+          openingHours: '08:30 - 20:30',
+          status: 'open',
+          taxpayerId: 'tp_nonexistent',
+        },
+      ],
+    };
+    const badFkHmac = await computeHmacSha256(JSON.stringify(badFkPayload), kdfKey);
+    const badFkRes = await verifyBackupEnvelope(
+      JSON.stringify({ format: 'LIEM_BARBER_OS_BACKUP_V6', hmacSha256: badFkHmac, payload: badFkPayload }),
+      pass
+    );
+    expect(badFkRes.valid).toBe(false);
+    expect(badFkRes.error).toContain('FK_VIOLATION');
   });
 });

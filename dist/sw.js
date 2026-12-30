@@ -1,4 +1,6 @@
-const CACHE_NAME = 'liem-heritage-shell-v6.0.0';
+const CACHE_NAME = 'liem-heritage-shell-v6.1.0';
+const MEDIA_CACHE_NAME = 'liem-heritage-media-v6.1.0';
+const MAX_MEDIA_ENTRIES = 48;
 const APP_SHELL = [
   '/',
   '/book',
@@ -8,6 +10,14 @@ const APP_SHELL = [
   '/media/liem-crest.webp',
 ];
 
+async function trimCache(cacheName, maxEntries) {
+  const cache = await caches.open(cacheName);
+  const keys = await cache.keys();
+  if (keys.length <= maxEntries) return;
+  const excess = keys.slice(0, keys.length - maxEntries);
+  await Promise.all(excess.map((req) => cache.delete(req)));
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).catch(() => undefined)
@@ -16,9 +26,10 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
+  const allowed = new Set([CACHE_NAME, MEDIA_CACHE_NAME]);
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => !allowed.has(k)).map((k) => caches.delete(k)))
     )
   );
   self.clients.claim();
@@ -33,8 +44,29 @@ self.addEventListener('fetch', (event) => {
   // Never cache authenticated API or financial endpoints
   if (url.pathname.startsWith('/api/')) return;
 
-  // Immutable assets & fonts: cache-first
-  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/fonts/') || url.pathname.startsWith('/media/')) {
+  // Media assets: bounded LRU-style cache with eviction cap
+  if (url.pathname.startsWith('/media/')) {
+    event.respondWith(
+      caches.open(MEDIA_CACHE_NAME).then((cache) =>
+        cache.match(request).then((hit) => {
+          if (hit) return hit;
+          return fetch(request).then((res) => {
+            if (res.ok) {
+              const copy = res.clone();
+              event.waitUntil(
+                cache.put(request, copy).then(() => trimCache(MEDIA_CACHE_NAME, MAX_MEDIA_ENTRIES))
+              );
+            }
+            return res;
+          });
+        })
+      )
+    );
+    return;
+  }
+
+  // Immutable hashed bundles & fonts: cache-first
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/fonts/')) {
     event.respondWith(
       caches.match(request).then((hit) => {
         if (hit) return hit;

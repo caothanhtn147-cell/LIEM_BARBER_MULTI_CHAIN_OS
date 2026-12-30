@@ -199,6 +199,31 @@ CREATE TABLE IF NOT EXISTS einvoice_jobs (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS pos_chairs (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE RESTRICT,
+  branch_id TEXT NOT NULL REFERENCES branches(id) ON DELETE RESTRICT,
+  chair_number INTEGER NOT NULL CHECK (chair_number >= 1),
+  status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('available', 'serving', 'chemical_processing')),
+  stylist_id TEXT NULL REFERENCES staff_accounts(id) ON DELETE SET NULL,
+  client_name TEXT NULL,
+  booking_id TEXT NULL REFERENCES appointments(id) ON DELETE SET NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (branch_id, chair_number)
+);
+
+CREATE TABLE IF NOT EXISTS webhook_events (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE RESTRICT,
+  gateway TEXT NOT NULL CHECK (gateway IN ('vnpay', 'momo', 'sepay')),
+  event_key TEXT NOT NULL UNIQUE,
+  order_id TEXT NOT NULL,
+  amount_vnd BIGINT NOT NULL CHECK (amount_vnd >= 0),
+  outcome TEXT NOT NULL,
+  payload_hash TEXT NOT NULL,
+  received_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS audit_events (
   id TEXT PRIMARY KEY,
   org_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE RESTRICT,
@@ -236,8 +261,22 @@ CREATE TRIGGER trg_audit_events_immutable
   BEFORE UPDATE OR DELETE ON audit_events
   FOR EACH ROW EXECUTE FUNCTION prevent_ledger_mutation();
 
+DROP TRIGGER IF EXISTS trg_webhook_events_immutable ON webhook_events;
+CREATE TRIGGER trg_webhook_events_immutable
+  BEFORE UPDATE OR DELETE ON webhook_events
+  FOR EACH ROW EXECUTE FUNCTION prevent_ledger_mutation();
+
+-- Column-level protection: hide sensitive staff credentials & salary from direct client SELECT
+REVOKE SELECT (pin_salt, pin_hash, base_salary) ON staff_accounts FROM anon, authenticated;
+
+CREATE OR REPLACE VIEW staff_directory_safe
+  WITH (security_invoker = true) AS
+  SELECT id, org_id, branch_id, full_name, role, commission_cut_pct, commission_chemical_pct, commission_product_pct, active
+  FROM staff_accounts
+  WHERE org_id = app_jwt_org_id();
+
 -- ============================================================================
--- 6. COMPLETE MULTI-TENANT & BRANCH ROW-LEVEL SECURITY (ALL 13/13 TABLES)
+-- 6. COMPLETE MULTI-TENANT & BRANCH ROW-LEVEL SECURITY (ALL 15/15 TABLES)
 -- Uses app_metadata.app_role to avoid colliding with Supabase built-in 'role'
 -- ============================================================================
 ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
@@ -252,7 +291,13 @@ ALTER TABLE pos_ticket_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE payment_ledger ENABLE ROW LEVEL SECURITY;
 ALTER TABLE commission_ledger ENABLE ROW LEVEL SECURITY;
 ALTER TABLE einvoice_jobs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pos_chairs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE webhook_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_events ENABLE ROW LEVEL SECURITY;
+
+CREATE OR REPLACE FUNCTION app_jwt_sub() RETURNS TEXT LANGUAGE SQL STABLE AS $$
+  SELECT COALESCE(current_setting('request.jwt.claims', true)::jsonb ->> 'sub', '');
+$$;
 
 CREATE OR REPLACE FUNCTION app_jwt_org_id() RETURNS TEXT LANGUAGE SQL STABLE AS $$
   SELECT COALESCE(
@@ -449,6 +494,30 @@ CREATE POLICY einvoice_jobs_insert_policy ON einvoice_jobs
     )
   );
 
+DROP POLICY IF EXISTS pos_chairs_select_policy ON pos_chairs;
+CREATE POLICY pos_chairs_select_policy ON pos_chairs
+  FOR SELECT USING (
+    org_id = app_jwt_org_id()
+    AND (app_jwt_app_role() IN ('super_admin', 'boss') OR branch_id = app_jwt_branch_id())
+  );
+
+DROP POLICY IF EXISTS pos_chairs_write_policy ON pos_chairs;
+CREATE POLICY pos_chairs_write_policy ON pos_chairs
+  FOR ALL USING (
+    org_id = app_jwt_org_id()
+    AND app_jwt_app_role() IN ('super_admin', 'boss', 'store_manager', 'cashier', 'stylist', 'color_perm_master')
+    AND (app_jwt_app_role() IN ('super_admin', 'boss') OR branch_id = app_jwt_branch_id())
+  )
+  WITH CHECK (
+    org_id = app_jwt_org_id()
+    AND app_jwt_app_role() IN ('super_admin', 'boss', 'store_manager', 'cashier', 'stylist', 'color_perm_master')
+    AND (app_jwt_app_role() IN ('super_admin', 'boss') OR branch_id = app_jwt_branch_id())
+  );
+
+DROP POLICY IF EXISTS webhook_events_admin_select ON webhook_events;
+CREATE POLICY webhook_events_admin_select ON webhook_events
+  FOR SELECT USING (org_id = app_jwt_org_id() AND app_jwt_app_role() IN ('super_admin', 'boss'));
+
 DROP POLICY IF EXISTS audit_events_select_policy ON audit_events;
 CREATE POLICY audit_events_select_policy ON audit_events
   FOR SELECT USING (org_id = app_jwt_org_id() AND app_jwt_app_role() IN ('super_admin', 'boss'));
@@ -457,6 +526,8 @@ DROP POLICY IF EXISTS audit_events_insert_policy ON audit_events;
 CREATE POLICY audit_events_insert_policy ON audit_events
   FOR INSERT WITH CHECK (
     org_id = app_jwt_org_id()
+    AND actor_staff_id = app_jwt_sub()
+    AND actor_role = app_jwt_app_role()
     AND app_jwt_app_role() IN ('super_admin', 'boss', 'store_manager', 'cashier', 'stylist', 'color_perm_master', 'security')
     AND (
       app_jwt_app_role() IN ('super_admin', 'boss')

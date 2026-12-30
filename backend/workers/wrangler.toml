@@ -1,15 +1,18 @@
 name = "liem-barber-v6-api"
 main = "src/index.ts"
-compatibility_date = "2026-09-01"
+compatibility_date = "2026-04-01"
 
 [vars]
 ALLOWED_ORIGIN = "https://liembarbershop-os.pages.dev"
 EINVOICE_MODE = "sandbox"
 
-# Configure via `wrangler secret put`:
+[[d1_databases]]
+binding = "DB"
+database_name = "liem-barber-v6-db"
+database_id = "38ce3495-d2d4-417c-830c-76acfe67b176"
+
+# Secrets configured via Cloudflare Workers Secrets API:
 # - JWT_SIGNING_SECRET
-# - SUPABASE_URL
-# - SUPABASE_SERVICE_ROLE_KEY
 # - VNPAY_HASH_SECRET
 # - MOMO_SECRET_KEY
 # - SEPAY_WEBHOOK_TOKEN

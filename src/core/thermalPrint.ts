@@ -80,7 +80,7 @@ export function buildReceiptDocument(
     totalAmount: ticket.totalAmount,
     paymentMethodLabel: ticket.paymentMethod ? PAYMENT_LABELS[ticket.paymentMethod] ?? ticket.paymentMethod : 'Chưa chốt',
     statusLabel: ticket.status === 'paid' ? 'ĐÃ THANH TOÁN' : ticket.status === 'refunded' ? 'ĐÃ HOÀN TIỀN' : 'PHIẾU TẠM TÍNH',
-    isReprint: ticket.reprintCount > 0,
+    isReprint: ticket.reprintCount >= 1,
     bankShortName: taxpayer.bankShortName,
     bankAccountNumber: taxpayer.bankAccountNumber,
     bankAccountName: taxpayer.bankAccountName,

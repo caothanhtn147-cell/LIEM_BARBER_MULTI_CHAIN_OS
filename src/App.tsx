@@ -16,6 +16,7 @@ import {
 import { db, ensureSeeded } from './core/db';
 import { SEED_BRANCHES, SEED_SERVICES } from './core/seedData';
 import { canAccessSurface, clearSession, loadVerifiedSession } from './core/auth';
+import { flushOutboxToCloud, setCloudJwt } from './core/cloudSync';
 import { tactileAudio } from './core/audio';
 import { t } from './core/i18n';
 import { AppShellHeader } from './components/AppShellHeader';
@@ -80,18 +81,14 @@ export default function App() {
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [pendingOutbox, setPendingOutbox] = useState(0);
 
-  const hydrateFromDb = useCallback(async () => {
+  const hydrateFromDb = useCallback(async (activeSession: AuthSession | null = session) => {
     await ensureSeeded();
-    const [tp, br, st, sv, ch, bk, tk, cm, au, ob] = await Promise.all([
-      db.taxpayers.toArray(),
+    const [br, st, sv, ch, bk, ob] = await Promise.all([
       db.branches.toArray(),
       db.staff.toArray(),
       db.services.toArray(),
       db.chairs.toArray(),
       db.bookings.toArray(),
-      db.tickets.toArray(),
-      db.commissions.toArray(),
-      db.auditEvents.toArray(),
       db.outbox.where('status').equals('pending').count(),
     ]);
     const branchRank = new Map(SEED_BRANCHES.map((b, i) => [b.id, i]));
@@ -99,28 +96,72 @@ export default function App() {
     br.sort((a, b) => (branchRank.get(a.id) ?? 999) - (branchRank.get(b.id) ?? 999));
     sv.sort((a, b) => (serviceRank.get(a.id) ?? 999) - (serviceRank.get(b.id) ?? 999));
 
-    setTaxpayers(tp);
     setBranches(br);
     setStaff(st);
     setServices(sv);
     setChairs(ch);
     setBookings(bk);
-    setTickets(tk);
-    setCommissions(cm);
-    setAuditEvents(au);
     setPendingOutbox(ob);
-  }, []);
+
+    // Strictly scope sensitive financial/tax/audit tables to authenticated staff sessions only
+    if (activeSession) {
+      const [tp, tk, cm, au] = await Promise.all([
+        db.taxpayers.toArray(),
+        db.tickets.toArray(),
+        db.commissions.toArray(),
+        db.auditEvents.toArray(),
+      ]);
+      setTaxpayers(tp);
+      setTickets(tk);
+      setCommissions(cm);
+      setAuditEvents(au);
+    } else {
+      setTaxpayers([]);
+      setTickets([]);
+      setCommissions([]);
+      setAuditEvents([]);
+    }
+  }, [session]);
+
+  const syncAndHydrate = useCallback(async (activeSession: AuthSession | null = session) => {
+    await hydrateFromDb(activeSession);
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      const synced = await flushOutboxToCloud();
+      if (synced > 0) {
+        const remaining = await db.outbox.where('status').equals('pending').count();
+        setPendingOutbox(remaining);
+      }
+    }
+  }, [hydrateFromDb, session]);
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   useEffect(() => {
     let mounted = true;
     void (async () => {
-      const [verifiedSession] = await Promise.all([loadVerifiedSession(), hydrateFromDb()]);
+      const verifiedSession = await loadVerifiedSession();
+      await hydrateFromDb(verifiedSession);
       if (!mounted) return;
       setSession(verifiedSession);
       setLoading(false);
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        const synced = await flushOutboxToCloud();
+        if (mounted && synced > 0) {
+          setPendingOutbox(await db.outbox.where('status').equals('pending').count());
+        }
+      }
     })();
 
-    const onOnline = () => setIsOnline(true);
+    const onOnline = () => {
+      setIsOnline(true);
+      void flushOutboxToCloud().then(async (synced) => {
+        if (synced > 0) {
+          setPendingOutbox(await db.outbox.where('status').equals('pending').count());
+        }
+      });
+    };
     const onOffline = () => setIsOnline(false);
     const onPopState = () => {
       const next = parseRouteFromLocation();
@@ -172,7 +213,12 @@ export default function App() {
 
   const handleSignOut = () => {
     clearSession();
+    setCloudJwt(null);
     setSession(null);
+    setTaxpayers([]);
+    setTickets([]);
+    setCommissions([]);
+    setAuditEvents([]);
     if (route === 'pos' || route === 'hq') {
       navigate('book');
     }
@@ -196,7 +242,7 @@ export default function App() {
           staff={staff}
           bookings={bookings}
           initialBranchId={branchParam}
-          onDataChanged={() => void hydrateFromDb()}
+          onDataChanged={() => void syncAndHydrate()}
         />
       );
     }
@@ -221,7 +267,10 @@ export default function App() {
             staffList={staff}
             requiredRoleLabel={t(locale, 'navPos')}
             currentSession={session}
-            onAuthenticated={(s) => setSession(s)}
+            onAuthenticated={(s) => {
+              setSession(s);
+              void syncAndHydrate(s);
+            }}
           />
         );
       }
@@ -237,7 +286,7 @@ export default function App() {
           bookings={bookings}
           tickets={tickets}
           isOnline={isOnline}
-          onDataChanged={() => void hydrateFromDb()}
+          onDataChanged={() => void syncAndHydrate()}
         />
       );
     }
@@ -251,7 +300,10 @@ export default function App() {
           requiredRoleLabel={t(locale, 'navHq')}
           currentSession={session}
           forbiddenMessage={session ? t(locale, 'authForbiddenHq') : undefined}
-          onAuthenticated={(s) => setSession(s)}
+          onAuthenticated={(s) => {
+            setSession(s);
+            void syncAndHydrate(s);
+          }}
         />
       );
     }
@@ -268,7 +320,7 @@ export default function App() {
         tickets={tickets}
         commissions={commissions}
         auditEvents={auditEvents}
-        onDataChanged={() => void hydrateFromDb()}
+        onDataChanged={() => void syncAndHydrate()}
       />
     );
   };

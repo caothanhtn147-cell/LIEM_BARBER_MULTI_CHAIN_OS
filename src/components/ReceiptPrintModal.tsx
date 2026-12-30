@@ -29,8 +29,8 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
 
   const handlePrint = () => {
     document.documentElement.style.setProperty('--thermal-width', `${paperWidth}mm`);
-    onPrinted?.();
     window.print();
+    onPrinted?.();
   };
 
   const handleDownloadEscPos = () => {
@@ -113,9 +113,9 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
           <img
             src="/media/liem-crest.webp"
             alt="LIEM BARBER SHOP"
-            width={52}
-            height={52}
-            className="w-13 h-13 mx-auto mb-2 rounded-full object-contain"
+            width={56}
+            height={56}
+            className="w-14 h-14 mx-auto mb-2 rounded-full object-contain"
           />
           <p className="font-display font-bold text-base tracking-tight">LIEM BARBER SHOP</p>
           <p className="text-xs font-semibold">{doc.branchName}</p>

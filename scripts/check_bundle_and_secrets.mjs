@@ -74,7 +74,16 @@ function walkFiles(dir, exts) {
   return out;
 }
 
-for (const file of [...walkFiles(SRC, ['.ts', '.tsx', '.css']), path.join(DIST, 'index.html')]) {
+const BACKEND = path.join(ROOT, 'backend');
+const filesToScan = [
+  ...walkFiles(SRC, ['.ts', '.tsx', '.css']),
+  ...walkFiles(BACKEND, ['.ts', '.js', '.sql', '.toml']),
+  ...walkFiles(path.join(DIST, 'assets'), ['.js', '.css']),
+  path.join(DIST, 'index.html'),
+  path.join(ROOT, 'serve_app.cjs'),
+].filter((f) => fs.existsSync(f));
+
+for (const file of filesToScan) {
   const content = fs.readFileSync(file, 'utf-8');
   for (const rule of forbiddenPatterns) {
     if (rule.re.test(content)) {

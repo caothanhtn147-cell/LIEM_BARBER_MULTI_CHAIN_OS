@@ -37,8 +37,17 @@ import {
   canAccessSurface,
   canSettleCashier,
   computeHmacSha256,
+  derivePinHash,
   timingSafeEqualHex,
 } from './auth';
+
+const BACKUP_KDF_SALT = 'LIEM_BARBER_OS_V6_BACKUP_KDF_SALT';
+const VALID_VOUCHER_CODE = 'LIEM20K';
+const VALID_VOUCHER_CAP_VND = 20_000;
+
+export async function deriveBackupHmacKey(passphrase: string): Promise<string> {
+  return derivePinHash(passphrase, BACKUP_KDF_SALT);
+}
 
 export class LiemBarberV6DB extends Dexie {
   taxpayers!: Table<TaxpayerEntity, string>;
@@ -60,11 +69,23 @@ export class LiemBarberV6DB extends Dexie {
       staff: 'id, branchId, role, active',
       services: 'id, category',
       chairs: 'id, branchId, [branchId+chairNumber], status',
+      bookings: 'id, bookingCode, branchId, businessDate, [branchId+businessDate+slotTime], status',
+      tickets: 'id, receiptCode, branchId, businessDate, status, idempotencyKey',
+      commissions: 'id, ticketId, branchId, businessDate, staffId',
+      auditEvents: 'id, branchId, createdAtIso',
+      outbox: 'id, idempotencyKey, status, branchId',
+    });
+    this.version(2).stores({
+      taxpayers: 'id, taxCode',
+      branches: 'id, city, taxpayerId, status',
+      staff: 'id, branchId, role, active',
+      services: 'id, category',
+      chairs: 'id, branchId, [branchId+chairNumber], status',
       bookings: 'id, &bookingCode, branchId, businessDate, [branchId+businessDate+slotTime], status',
       tickets: 'id, &receiptCode, branchId, businessDate, status, &idempotencyKey',
       commissions: 'id, ticketId, branchId, businessDate, staffId',
       auditEvents: 'id, branchId, createdAtIso',
-      outbox: 'id, idempotencyKey, status, branchId',
+      outbox: 'id, &idempotencyKey, status, branchId',
     });
   }
 }
@@ -250,6 +271,11 @@ export async function createBookingTransactional(
       .toArray();
 
     if (input.source !== 'walk_in') {
+      const vnToday = getVnBusinessDate();
+      const vnNowHm = getVnClockTime();
+      if (input.businessDate < vnToday || (input.businessDate === vnToday && input.slotTime <= vnNowHm)) {
+        throw new Error('PAST_TIME_SLOT');
+      }
       if (input.preferredStylistId) {
         const stylistTaken = sameSlot.some((b) => b.preferredStylistId === input.preferredStylistId);
         if (stylistTaken) throw new Error('SLOT_STYLIST_TAKEN');
@@ -259,7 +285,11 @@ export async function createBookingTransactional(
       }
     }
 
-    const boundedDiscount = Math.min(Math.max(0, Math.floor(input.discountAmount)), service.price);
+    const normalizedVoucher = input.voucherCode ? input.voucherCode.trim().toUpperCase() : null;
+    const isValidVoucher = normalizedVoucher === VALID_VOUCHER_CODE && service.price > 0;
+    const boundedDiscount = isValidVoucher
+      ? Math.min(Math.max(0, Math.floor(input.discountAmount)), VALID_VOUCHER_CAP_VND, service.price)
+      : 0;
     const existingBranchBookings = await targetDb.bookings.where('branchId').equals(branch.id).toArray();
     const maxSeq = existingBranchBookings.reduce((mx, b) => {
       const m = b.bookingCode.match(/(\d+)$/);
@@ -280,7 +310,7 @@ export async function createBookingTransactional(
       customerName: input.customerName.trim(),
       customerPhone: cleanPhone,
       note: input.note.trim().slice(0, 240),
-      voucherCode: input.voucherCode,
+      voucherCode: boundedDiscount > 0 ? VALID_VOUCHER_CODE : null,
       discountAmount: boundedDiscount,
       consentServiceProfile: input.consentServiceProfile,
       consentPublicGallery: input.consentPublicGallery,
@@ -772,7 +802,8 @@ export async function exportSignedBackup(
     auditEvents: await targetDb.auditEvents.toArray(),
   };
 
-  const hmacSha256 = await computeHmacSha256(JSON.stringify(payload), passphrase);
+  const kdfKey = await deriveBackupHmacKey(passphrase);
+  const hmacSha256 = await computeHmacSha256(JSON.stringify(payload), kdfKey);
   return {
     format: 'LIEM_BARBER_OS_BACKUP_V6',
     hmacSha256,
@@ -805,9 +836,29 @@ export async function verifyBackupEnvelope(
       return { valid: false, error: 'SCHEMA_INVALID: ' + parsed.error.issues[0]?.message };
     }
     const env = parsed.data;
-    const expectedHmac = await computeHmacSha256(JSON.stringify(env.payload), passphrase);
+    const kdfKey = await deriveBackupHmacKey(passphrase);
+    const expectedHmac = await computeHmacSha256(JSON.stringify(env.payload), kdfKey);
     if (!timingSafeEqualHex(env.hmacSha256, expectedHmac)) {
       return { valid: false, error: 'HMAC_SIGNATURE_MISMATCH' };
+    }
+    // Foreign-key referential integrity check before allowing restore
+    const taxpayerIds = new Set(env.payload.taxpayers.map((tp) => tp.id));
+    const branchIds = new Set(env.payload.branches.map((b) => b.id));
+    const ticketIds = new Set(env.payload.tickets.map((tk) => tk.id));
+    if (env.payload.branches.some((b) => !taxpayerIds.has(b.taxpayerId))) {
+      return { valid: false, error: 'FK_VIOLATION: branch.taxpayerId missing in taxpayers' };
+    }
+    if (env.payload.chairs.some((c) => !branchIds.has(c.branchId))) {
+      return { valid: false, error: 'FK_VIOLATION: chair.branchId missing in branches' };
+    }
+    if (env.payload.bookings.some((b) => !branchIds.has(b.branchId))) {
+      return { valid: false, error: 'FK_VIOLATION: booking.branchId missing in branches' };
+    }
+    if (env.payload.tickets.some((tk) => !branchIds.has(tk.branchId) || !taxpayerIds.has(tk.taxpayerId))) {
+      return { valid: false, error: 'FK_VIOLATION: ticket branchId/taxpayerId invalid' };
+    }
+    if (env.payload.commissions.some((cm) => !ticketIds.has(cm.ticketId) || !branchIds.has(cm.branchId))) {
+      return { valid: false, error: 'FK_VIOLATION: commission ticketId/branchId invalid' };
     }
     return {
       valid: true,

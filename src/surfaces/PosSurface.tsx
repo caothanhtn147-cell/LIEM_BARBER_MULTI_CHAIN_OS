@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   CreditCard,
@@ -143,8 +143,15 @@ export const PosSurface: React.FC<PosSurfaceProps> = ({
   const [walkInStylistId, setWalkInStylistId] = useState(branchStylists[0]?.id ?? session.staffId);
   const [walkInWarranty, setWalkInWarranty] = useState(false);
 
+  useEffect(() => {
+    if (!branchStylists.some((s) => s.id === walkInStylistId)) {
+      setWalkInStylistId(branchStylists[0]?.id ?? session.staffId);
+    }
+  }, [branchStylists, walkInStylistId, session.staffId]);
+
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>('vietqr');
   const [splitCash, setSplitCash] = useState('0');
+  const [splitCard, setSplitCard] = useState('0');
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [printTicketId, setPrintTicketId] = useState<string | null>(null);
@@ -276,9 +283,10 @@ export const PosSurface: React.FC<PosSurfaceProps> = ({
       return;
     }
     try {
-      const cashNum = selectedMethod === 'split' ? Number.parseInt(splitCash, 10) || 0 : undefined;
+      const cashNum = selectedMethod === 'split' ? Math.max(0, Number.parseInt(splitCash, 10) || 0) : undefined;
+      const cardNum = selectedMethod === 'split' ? Math.max(0, Number.parseInt(splitCard, 10) || 0) : undefined;
       const transferNum =
-        selectedMethod === 'split' ? Math.max(0, ticket.totalAmount - (cashNum ?? 0)) : undefined;
+        selectedMethod === 'split' ? Math.max(0, ticket.totalAmount - (cashNum ?? 0) - (cardNum ?? 0)) : undefined;
 
       const settled = await settlePaymentAtomic(
         {
@@ -286,7 +294,7 @@ export const PosSurface: React.FC<PosSurfaceProps> = ({
           paymentMethod: selectedMethod,
           cashPart: cashNum,
           transferPart: transferNum,
-          cardPart: 0,
+          cardPart: cardNum ?? 0,
           isOffline: !isOnline,
         },
         session
@@ -751,19 +759,35 @@ export const PosSurface: React.FC<PosSurfaceProps> = ({
               ))}
             </div>
             {selectedMethod === 'split' && (
-              <div>
-                <label htmlFor="pos-split-cash" className="block text-xs text-heritage-parchment mb-1">
-                  Phần tiền mặt (phần còn lại chuyển VietQR):
-                </label>
-                <input
-                  id="pos-split-cash"
-                  type="number"
-                  min={0}
-                  step={10000}
-                  value={splitCash}
-                  onChange={(e) => setSplitCash(e.target.value)}
-                  className="w-full h-10 px-3 rounded-lg bg-heritage-walnut border border-heritage-ivory/15 font-mono text-sm text-heritage-ivory"
-                />
+              <div className="space-y-2">
+                <div>
+                  <label htmlFor="pos-split-cash" className="block text-xs text-heritage-parchment mb-1">
+                    {t(locale, 'posSplitCashLabel')}
+                  </label>
+                  <input
+                    id="pos-split-cash"
+                    type="number"
+                    min={0}
+                    step={10000}
+                    value={splitCash}
+                    onChange={(e) => setSplitCash(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg bg-heritage-walnut border border-heritage-ivory/15 font-mono text-sm text-heritage-ivory"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="pos-split-card" className="block text-xs text-heritage-parchment mb-1">
+                    {t(locale, 'posSplitCardLabel')}
+                  </label>
+                  <input
+                    id="pos-split-card"
+                    type="number"
+                    min={0}
+                    step={10000}
+                    value={splitCard}
+                    onChange={(e) => setSplitCard(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg bg-heritage-walnut border border-heritage-ivory/15 font-mono text-sm text-heritage-ivory"
+                  />
+                </div>
               </div>
             )}
           </div>
