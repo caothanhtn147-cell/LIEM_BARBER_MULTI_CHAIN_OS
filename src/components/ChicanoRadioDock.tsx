@@ -134,7 +134,7 @@ export const ChicanoRadioDock: React.FC<ChicanoRadioDockProps> = ({ locale, enab
       {drawerOpen && (
         <section
           aria-label="Chicano Barber Radio"
-          className="fixed sm:absolute right-3 sm:right-0 top-16 sm:top-auto sm:mt-2 w-[min(92vw,360px)] rounded-2xl bg-heritage-leather/98 backdrop-blur-md border border-heritage-brass/40 shadow-2xl overflow-hidden z-50"
+          className="fixed sm:absolute right-3 sm:right-0 top-16 sm:top-auto sm:mt-2 w-[min(92vw,360px)] rounded-2xl bg-heritage-leather border border-heritage-brass/40 shadow-2xl overflow-hidden z-50"
         >
           <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-heritage-ivory/10 bg-heritage-ink/85">
             <div className="flex items-center gap-2 min-w-0">

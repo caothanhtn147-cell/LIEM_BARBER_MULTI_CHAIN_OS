@@ -172,6 +172,9 @@ export const HqBranchStaffTab: React.FC<HqBranchStaffTabProps> = ({
               <div className="relative w-56">
                 <Search className="w-4 h-4 text-heritage-parchment absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
                 <input
+                  id="hq-branch-search"
+                  name="branchSearch"
+                  aria-label="Tìm mã chi nhánh, quận hoặc địa chỉ"
                   type="search"
                   value={branchSearch}
                   onChange={(e) => setBranchSearch(e.target.value)}
@@ -190,10 +193,10 @@ export const HqBranchStaffTab: React.FC<HqBranchStaffTabProps> = ({
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
+          <div className="overflow-x-auto -mx-1 px-1">
+            <table className="w-full min-w-[540px] text-left border-collapse text-sm">
               <thead>
-                <tr className="border-b border-heritage-ivory/15 text-xs text-heritage-parchment">
+                <tr className="border-b border-heritage-ivory/15 text-xs text-heritage-parchment whitespace-nowrap">
                   <th className="py-2.5 pr-3">Mã / Chi nhánh</th>
                   <th className="py-2.5 px-3">Khu vực</th>
                   <th className="py-2.5 px-3 text-right">Ghế thật</th>
@@ -208,10 +211,10 @@ export const HqBranchStaffTab: React.FC<HqBranchStaffTabProps> = ({
                       <span className="font-mono text-xs text-heritage-brass mr-1.5">{branch.code}</span>
                       <span className="font-semibold text-heritage-ivory">{branch.shortName}</span>
                     </td>
-                    <td className="py-2.5 px-3 text-xs text-heritage-parchment">{branch.cityName}</td>
-                    <td className="py-2.5 px-3 text-right font-mono num-tabular">{actualChairs}</td>
-                    <td className="py-2.5 px-3 text-right font-mono num-tabular">{paidBills}</td>
-                    <td className="py-2.5 pl-3 text-right font-mono font-bold text-heritage-sage num-tabular">
+                    <td className="py-2.5 px-3 text-xs text-heritage-parchment whitespace-nowrap">{branch.cityName}</td>
+                    <td className="py-2.5 px-3 text-right font-mono num-tabular whitespace-nowrap">{actualChairs}</td>
+                    <td className="py-2.5 px-3 text-right font-mono num-tabular whitespace-nowrap">{paidBills}</td>
+                    <td className="py-2.5 pl-3 text-right font-mono font-bold text-heritage-sage num-tabular whitespace-nowrap">
                       {formatVnd(revenue)}
                     </td>
                   </tr>

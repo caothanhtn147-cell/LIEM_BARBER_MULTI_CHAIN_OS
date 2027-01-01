@@ -481,13 +481,14 @@ export async function pullStaffStateFromCloud(
       });
     }
 
+    const pendingOutboxCount = await targetDb.outbox.where('status').equals('pending').count();
+
     if (Array.isArray(data.chairs) && data.chairs.length > 0) {
       await targetDb.transaction('rw', targetDb.chairs, async () => {
         for (const c of data.chairs!) {
           const id = String(c.id);
           const existing = await targetDb.chairs.get(id);
           const remoteStatus = (String(c.status || 'available') as ChairState['status']);
-          // Preserve local active items if chair is already serving locally; otherwise mirror cloud state
           if (!existing) {
             await targetDb.chairs.put({
               id,
@@ -516,6 +517,24 @@ export async function pullStaffStateFromCloud(
               clientName: c.client_name ? String(c.client_name) : existing.clientName,
               startedAtIso: c.started_at_iso ? String(c.started_at_iso) : existing.startedAtIso,
               chemicalEndsAtIso: c.chemical_ends_at_iso ? String(c.chemical_ends_at_iso) : existing.chemicalEndsAtIso,
+            });
+          } else if (pendingOutboxCount === 0 && existing.status !== 'available' && remoteStatus === 'available') {
+            await targetDb.chairs.update(id, {
+              status: 'available',
+              stylistId: c.stylist_id ? String(c.stylist_id) : existing.stylistId,
+              clientName: null,
+              clientPhone: null,
+              bookingId: null,
+              ticketId: null,
+              startedAtIso: null,
+              chemicalEndsAtIso: null,
+              isVip: false,
+              isWarranty: false,
+              crmNote: '',
+              beforePhotoUrl: null,
+              afterPhotoUrl: null,
+              items: [],
+              tipAmount: 0,
             });
           }
         }
@@ -575,8 +594,16 @@ export async function pullStaffStateFromCloud(
       );
     }
 
-    if (Array.isArray(data.bookings) && data.bookings.length > 0) {
+    if (Array.isArray(data.bookings)) {
+      const remoteBookingIds = new Set(data.bookings.map((b) => String(b.id)));
       await targetDb.transaction('rw', targetDb.bookings, async () => {
+        if (pendingOutboxCount === 0) {
+          const localRows = await targetDb.bookings.toArray();
+          const staleSeedIds = localRows
+            .filter((row) => row.id.startsWith('bk_seed_') && !remoteBookingIds.has(row.id))
+            .map((row) => row.id);
+          if (staleSeedIds.length > 0) await targetDb.bookings.bulkDelete(staleSeedIds);
+        }
         for (const b of data.bookings!) {
           const id = String(b.id);
           const existing = await targetDb.bookings.get(id);
@@ -610,9 +637,24 @@ export async function pullStaffStateFromCloud(
     }
 
     // Merge Tickets & recompute missing commissions so multi-device HQ revenue & payroll stay 100% live
-    if (Array.isArray(data.tickets) && data.tickets.length > 0) {
+    if (Array.isArray(data.tickets)) {
+      const remoteTicketIds = new Set(data.tickets.map((tk) => String(tk.id)));
       const allStaff = await targetDb.staff.toArray();
       await targetDb.transaction('rw', [targetDb.tickets, targetDb.commissions], async () => {
+        if (pendingOutboxCount === 0) {
+          const localTickets = await targetDb.tickets.toArray();
+          const staleSeedTicketIds = localTickets
+            .filter((tk) => tk.id.startsWith('tkt_seed_') && !remoteTicketIds.has(tk.id))
+            .map((tk) => tk.id);
+          if (staleSeedTicketIds.length > 0) {
+            await targetDb.tickets.bulkDelete(staleSeedTicketIds);
+            const seedTicketSet = new Set(staleSeedTicketIds);
+            const staleComms = (await targetDb.commissions.toArray())
+              .filter((c) => seedTicketSet.has(c.ticketId))
+              .map((c) => c.id);
+            if (staleComms.length > 0) await targetDb.commissions.bulkDelete(staleComms);
+          }
+        }
         for (const tk of data.tickets!) {
           const id = String(tk.id);
           const existing = await targetDb.tickets.get(id);

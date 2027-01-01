@@ -791,12 +791,12 @@ export const BookingSurface: React.FC<BookingSurfaceProps> = ({
               )}
 
               <div className="space-y-2.5 text-xs text-heritage-parchment">
-                <label className="flex items-start gap-2.5 cursor-pointer py-1">
-                  <input ref={consentInputRef} type="checkbox" checked={consentProfile} onChange={(e) => setConsentProfile(e.target.checked)} className="mt-0.5 w-5 h-5 accent-[#C89D54] shrink-0" />
+                <label htmlFor="booking-consent-profile" className="flex items-start gap-2.5 cursor-pointer py-1">
+                  <input id="booking-consent-profile" name="consentProfile" ref={consentInputRef} type="checkbox" checked={consentProfile} onChange={(e) => setConsentProfile(e.target.checked)} className="mt-0.5 w-5 h-5 accent-[#C89D54] shrink-0" />
                   <span>{t(locale, 'consentProfile')}</span>
                 </label>
-                <label className="flex items-start gap-2.5 cursor-pointer py-1">
-                  <input type="checkbox" checked={consentGallery} onChange={(e) => setConsentGallery(e.target.checked)} className="mt-0.5 w-5 h-5 accent-[#C89D54] shrink-0" />
+                <label htmlFor="booking-consent-gallery" className="flex items-start gap-2.5 cursor-pointer py-1">
+                  <input id="booking-consent-gallery" name="consentGallery" type="checkbox" checked={consentGallery} onChange={(e) => setConsentGallery(e.target.checked)} className="mt-0.5 w-5 h-5 accent-[#C89D54] shrink-0" />
                   <span>{t(locale, 'consentGallery')}</span>
                 </label>
               </div>
@@ -912,9 +912,9 @@ export const BookingSurface: React.FC<BookingSurfaceProps> = ({
         </button>
       </footer>
 
-      {/* Mobile Sticky CTA Bar (clean, zero Radio overlap) */}
+      {/* Mobile Sticky CTA Bar (solid opaque surface — zero text bleed-through & zero Radio overlap) */}
       {surfaceTab === 'book' && !confirmedBooking && (
-        <div className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-heritage-leather/98 backdrop-blur-md border-t border-heritage-brass/30 px-4 pt-2.5 pb-safe flex items-center justify-between gap-3">
+        <div className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-heritage-leather border-t border-heritage-brass/35 shadow-[0_-8px_24px_rgba(0,0,0,0.55)] px-4 pt-2.5 pb-safe flex items-center justify-between gap-3">
           <div className="min-w-0">
             <span className="block text-xs text-heritage-parchment truncate">
               {selectedSlot} · {selectedBranch?.shortName}

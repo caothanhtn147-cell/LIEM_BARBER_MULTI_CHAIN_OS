@@ -11,6 +11,7 @@ interface PosChairTicketPanelProps {
   services: ServiceItem[];
   branchStylists: StaffAccount[];
   allowCustomPricing: boolean;
+  hideHeading?: boolean;
   onUpdateChair: (patch: Partial<ChairState>) => Promise<void>;
   onAddItem: (service: ServiceItem) => Promise<void>;
   onAddCustomItem: (nameVi: string, price: number) => Promise<void>;
@@ -29,6 +30,7 @@ export const PosChairTicketPanel: React.FC<PosChairTicketPanelProps> = ({
   services,
   branchStylists,
   allowCustomPricing,
+  hideHeading = false,
   onUpdateChair,
   onAddItem,
   onAddCustomItem,
@@ -79,10 +81,12 @@ export const PosChairTicketPanel: React.FC<PosChairTicketPanelProps> = ({
     <section className="bg-heritage-leather/95 border border-heritage-ivory/10 rounded-2xl p-4 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-heritage-ivory/10">
         <div>
-          <h2 className="font-display text-lg font-bold text-heritage-ivory">
-            {locale === 'vi' ? `Ghế #${selectedChair.chairNumber}` : `Chair #${selectedChair.chairNumber}`}
-            {selectedChair.clientName ? ` — ${selectedChair.clientName}` : ''}
-          </h2>
+          {!hideHeading && (
+            <h2 className="font-display text-lg font-bold text-heritage-ivory">
+              {locale === 'vi' ? `Ghế #${selectedChair.chairNumber}` : `Chair #${selectedChair.chairNumber}`}
+              {selectedChair.clientName ? ` — ${selectedChair.clientName}` : ''}
+            </h2>
+          )}
           <p className="text-xs text-heritage-parchment font-mono">
             {selectedChair.clientPhone
               ? selectedChair.clientPhone
@@ -139,11 +143,12 @@ export const PosChairTicketPanel: React.FC<PosChairTicketPanelProps> = ({
         <>
           {/* Client DNA & Before/After Haircut Photos */}
           <div className="space-y-2.5">
-            <label htmlFor="pos-crm-note" className="block text-xs font-semibold text-heritage-parchment">
+            <label htmlFor={hideHeading ? 'pos-crm-note-mobile' : 'pos-crm-note'} className="block text-xs font-semibold text-heritage-parchment">
               {t(locale, 'posClientDna')}
             </label>
             <input
-              id="pos-crm-note"
+              id={hideHeading ? 'pos-crm-note-mobile' : 'pos-crm-note'}
+              name="crmNote"
               type="text"
               value={selectedChair.crmNote}
               onChange={(e) => void onUpdateChair({ crmNote: e.target.value })}
@@ -208,12 +213,16 @@ export const PosChairTicketPanel: React.FC<PosChairTicketPanelProps> = ({
                     </button>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
-                  <label className="text-xs text-heritage-parchment shrink-0">{t(locale, 'posAssistantLabel')}:</label>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2">
+                  <label htmlFor={`${hideHeading ? 'm-' : ''}pos-asst-${item.id}`} className="text-xs text-heritage-parchment shrink-0">
+                    {t(locale, 'posAssistantLabel')}:
+                  </label>
                   <select
+                    id={`${hideHeading ? 'm-' : ''}pos-asst-${item.id}`}
+                    name={`assistant-${item.id}`}
                     value={item.assistantStaffId ?? ''}
                     onChange={(e) => void onAssistantChange(item.id, e.target.value)}
-                    className="flex-1 h-11 pl-2.5 pr-8 truncate rounded-xl bg-heritage-leather border border-heritage-ivory/15 text-xs text-heritage-ivory"
+                    className="w-full sm:flex-1 min-w-0 h-11 pl-2.5 pr-8 truncate rounded-xl bg-heritage-leather border border-heritage-ivory/15 text-xs text-heritage-ivory"
                   >
                     <option value="">{t(locale, 'posNoneAssistant')}</option>
                     {branchStylists
@@ -249,6 +258,9 @@ export const PosChairTicketPanel: React.FC<PosChairTicketPanelProps> = ({
           {allowCustomPricing && (
             <form onSubmit={handleAddCustomSubmit} className="grid grid-cols-12 gap-2 pt-1">
               <input
+                id={`${hideHeading ? 'm-' : ''}pos-custom-name`}
+                name="customServiceName"
+                aria-label={locale === 'vi' ? 'Tên dịch vụ hoặc phụ thu tùy chỉnh' : 'Custom service name'}
                 type="text"
                 value={customName}
                 onChange={(e) => setCustomName(e.target.value)}
@@ -256,6 +268,9 @@ export const PosChairTicketPanel: React.FC<PosChairTicketPanelProps> = ({
                 className="col-span-6 h-9 px-2.5 rounded-lg bg-heritage-ink border border-heritage-ivory/15 text-xs text-heritage-ivory"
               />
               <input
+                id={`${hideHeading ? 'm-' : ''}pos-custom-price`}
+                name="customServicePrice"
+                aria-label={locale === 'vi' ? 'Giá dịch vụ tùy chỉnh' : 'Custom service price'}
                 type="number"
                 min={0}
                 step={10000}

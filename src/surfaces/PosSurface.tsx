@@ -352,6 +352,7 @@ export const PosSurface: React.FC<PosSurfaceProps> = ({
             services={services}
             branchStylists={branchStylists}
             allowCustomPricing={modules.allowCustomPricing}
+            hideHeading
             onUpdateChair={updateSelectedChair}
             onAddItem={handleAddItem}
             onAddCustomItem={handleAddCustomItem}
@@ -446,6 +447,7 @@ export const PosSurface: React.FC<PosSurfaceProps> = ({
             services={services}
             branchStylists={branchStylists}
             allowCustomPricing={modules.allowCustomPricing}
+            hideHeading
             onUpdateChair={updateSelectedChair}
             onAddItem={handleAddItem}
             onAddCustomItem={handleAddCustomItem}
@@ -485,12 +487,12 @@ export const PosSurface: React.FC<PosSurfaceProps> = ({
       {/* Walk-In Modal */}
       <PortalModal open={walkInOpen} title={t(locale, 'posAddWalkIn')} onClose={() => setWalkInOpen(false)}>
         <form onSubmit={handleAddWalkIn} className="space-y-3">
-          <input type="text" value={walkInName} onChange={(e) => setWalkInName(e.target.value)} placeholder="Tên khách vãng lai (để trống = Khách vãng lai)" className="w-full h-11 px-3 rounded-xl bg-heritage-ink border border-heritage-ivory/15 text-sm text-heritage-ivory" />
-          <input type="tel" value={walkInPhone} onChange={(e) => setWalkInPhone(e.target.value)} placeholder="SĐT (tùy chọn)" className="w-full h-11 px-3 rounded-xl bg-heritage-ink border border-heritage-ivory/15 text-sm font-mono text-heritage-ivory" />
-          <select value={walkInServiceId} onChange={(e) => setWalkInServiceId(e.target.value)} className="w-full h-11 px-3 rounded-xl bg-heritage-ink border border-heritage-ivory/15 text-sm text-heritage-ivory">
+          <input id="walkin-name" name="walkInName" aria-label="Tên khách vãng lai" type="text" value={walkInName} onChange={(e) => setWalkInName(e.target.value)} placeholder="Tên khách vãng lai (để trống = Khách vãng lai)" className="w-full h-11 px-3 rounded-xl bg-heritage-ink border border-heritage-ivory/15 text-sm text-heritage-ivory" />
+          <input id="walkin-phone" name="walkInPhone" aria-label="Số điện thoại khách vãng lai" type="tel" value={walkInPhone} onChange={(e) => setWalkInPhone(e.target.value)} placeholder="SĐT (tùy chọn)" className="w-full h-11 px-3 rounded-xl bg-heritage-ink border border-heritage-ivory/15 text-sm font-mono text-heritage-ivory" />
+          <select id="walkin-service" name="walkInService" aria-label="Chọn dịch vụ" value={walkInServiceId} onChange={(e) => setWalkInServiceId(e.target.value)} className="w-full h-11 px-3 rounded-xl bg-heritage-ink border border-heritage-ivory/15 text-sm text-heritage-ivory">
             {services.map((s) => <option key={s.id} value={s.id}>{s.nameVi} ({formatVnd(s.price)})</option>)}
           </select>
-          <select value={walkInStylistId} onChange={(e) => setWalkInStylistId(e.target.value)} className="w-full h-11 px-3 rounded-xl bg-heritage-ink border border-heritage-ivory/15 text-sm text-heritage-ivory">
+          <select id="walkin-stylist" name="walkInStylist" aria-label="Chọn thợ cắt" value={walkInStylistId} onChange={(e) => setWalkInStylistId(e.target.value)} className="w-full h-11 px-3 rounded-xl bg-heritage-ink border border-heritage-ivory/15 text-sm text-heritage-ivory">
             {branchStylists.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
           <label className="flex items-center gap-2 text-xs text-heritage-parchment cursor-pointer">

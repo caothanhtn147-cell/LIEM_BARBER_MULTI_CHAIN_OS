@@ -1,5 +1,5 @@
-const CACHE_NAME = 'liem-heritage-shell-v7.5.0';
-const MEDIA_CACHE_NAME = 'liem-heritage-media-v7.5.0';
+const CACHE_NAME = 'liem-heritage-shell-v7.5.1';
+const MEDIA_CACHE_NAME = 'liem-heritage-media-v7.5.1';
 const MAX_MEDIA_ENTRIES = 48;
 const APP_SHELL = [
   '/',
