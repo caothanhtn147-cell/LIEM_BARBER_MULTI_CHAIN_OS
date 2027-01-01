@@ -285,6 +285,14 @@ describe('Cloudflare Workers JWT Auth, 204 Preflight & 4-Step Vietnamese IPN Eng
             return stmt;
           },
           async first<T>() {
+            if (sql.includes('FROM branches WHERE id = ? AND org_id = ?')) {
+              return { id: String(args[0]) } as T;
+            }
+            if (sql.includes('FROM staff_accounts WHERE id = ?')) {
+              const sid = String(args[0]);
+              if (sid === 'u_barber_nam') return { active: 1, role: 'stylist', branch_id: 'b_q1', org_id: 'org_liem' } as T;
+              if (sid === 'u_cashier_lan') return { active: 1, role: 'cashier', branch_id: 'b_q1', org_id: 'org_liem' } as T;
+            }
             if (sql.includes('FROM pos_tickets WHERE id = ? AND org_id = ?')) {
               const row = tickets.get(String(args[0]));
               return (row && row.org_id === args[1] ? row : null) as T | null;

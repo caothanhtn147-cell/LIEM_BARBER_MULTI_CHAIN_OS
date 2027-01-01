@@ -3,6 +3,7 @@ import { Eye, EyeOff, KeyRound, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { AuthSession, Locale, StaffAccount } from '../core/types';
 import { createSignedSession, verifyStaffPin } from '../core/auth';
 import { authenticateStaffCloud } from '../core/cloudSync';
+import { db } from '../core/db';
 import { t } from '../core/i18n';
 import { tactileAudio } from '../core/audio';
 
@@ -32,22 +33,32 @@ export const StaffAuthGate: React.FC<StaffAuthGateProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const account = activeStaff.find((s) => s.id === selectedStaffId);
-    if (!account) {
+    const listed = activeStaff.find((s) => s.id === selectedStaffId);
+    if (!listed) {
       setError(t(locale, 'authInvalid'));
       return;
     }
 
     setSubmitting(true);
     try {
+      // Load full credential record on-demand only for the selected account; never held in React props/state
+      const account = await db.staff.get(listed.id);
+      if (!account || !account.active) {
+        setError(t(locale, 'authInvalid'));
+        return;
+      }
       const ok = await verifyStaffPin(pin, account);
       if (!ok) {
         setError(t(locale, 'authInvalid'));
         return;
       }
+      // Verify live Cloud account status BEFORE creating local session; block immediately if Cloud revoked/locked (401/403/429)
+      const cloudRes = await authenticateStaffCloud(account.id, pin.trim());
+      if (cloudRes.status === 'rejected') {
+        setError(t(locale, 'authInvalid'));
+        return;
+      }
       const session = await createSignedSession(account);
-      // Exchange PIN for Cloudflare Workers HS256 JWT before triggering initial outbox flush (graceful offline fallback)
-      await authenticateStaffCloud(account.id, pin.trim()).catch(() => null);
       tactileAudio.playSuccess();
       setPin('');
       onAuthenticated(session);

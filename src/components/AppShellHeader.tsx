@@ -1,19 +1,28 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Building2,
   Calendar,
+  Clapperboard,
+  GraduationCap,
   LogOut,
-  Monitor,
+  Palette,
   Scissors,
   Shield,
+  Tv,
   Volume2,
   VolumeX,
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import { AuthSession, Locale, SurfaceRoute } from '../core/types';
-import { BRAND_PROFILE } from '../core/seedData';
-import { canAccessSurface } from '../core/auth';
+import {
+  AuthSession,
+  Locale,
+  ModuleSettings,
+  SurfaceRoute,
+  ThemeId,
+  ThemeScaleMode,
+} from '../core/types';
+import { LIVING_THEMES } from '../core/themes';
 import { t } from '../core/i18n';
 
 interface AppShellHeaderProps {
@@ -23,9 +32,14 @@ interface AppShellHeaderProps {
   isOnline: boolean;
   pendingOutbox: number;
   audioEnabled: boolean;
+  themeId: ThemeId;
+  themeScaleMode: ThemeScaleMode;
+  modules: ModuleSettings;
   onNavigate: (route: SurfaceRoute) => void;
   onToggleLocale: () => void;
   onToggleAudio: () => void;
+  onChangeTheme: (id: ThemeId) => void;
+  onChangeThemeScale: (mode: ThemeScaleMode) => void;
   onSignOut: () => void;
 }
 
@@ -36,51 +50,235 @@ export const AppShellHeader: React.FC<AppShellHeaderProps> = ({
   isOnline,
   pendingOutbox,
   audioEnabled,
+  themeId,
+  themeScaleMode,
+  modules,
   onNavigate,
   onToggleLocale,
   onToggleAudio,
+  onChangeTheme,
+  onChangeThemeScale,
   onSignOut,
 }) => {
-  const showHq = canAccessSurface(session, 'hq');
+  const [themeOpen, setThemeOpen] = useState(false);
+  const themeMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setThemeOpen(false);
+  }, [activeRoute]);
+
+  useEffect(() => {
+    if (!themeOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (themeMenuRef.current && !themeMenuRef.current.contains(e.target as Node)) {
+        setThemeOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setThemeOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [themeOpen]);
 
   const navItems: Array<{ route: SurfaceRoute; label: string; icon: React.ReactNode }> = [
     { route: 'book', label: t(locale, 'navBook'), icon: <Calendar className="w-4 h-4" aria-hidden="true" /> },
     { route: 'pos', label: t(locale, 'navPos'), icon: <Scissors className="w-4 h-4" aria-hidden="true" /> },
-    { route: 'queue', label: t(locale, 'navQueue'), icon: <Monitor className="w-4 h-4" aria-hidden="true" /> },
+    { route: 'hq', label: t(locale, 'navHq'), icon: <Building2 className="w-4 h-4" aria-hidden="true" /> },
+    { route: 'queue', label: t(locale, 'navQueue'), icon: <Tv className="w-4 h-4" aria-hidden="true" /> },
   ];
-  if (showHq) {
-    navItems.push({ route: 'hq', label: t(locale, 'navHq'), icon: <Building2 className="w-4 h-4" aria-hidden="true" /> });
+
+  if (modules.enableAcademy) {
+    navItems.push({
+      route: 'academy',
+      label: locale === 'vi' ? 'Học Viện' : 'Academy',
+      icon: <GraduationCap className="w-4 h-4" aria-hidden="true" />,
+    });
+  }
+  if (modules.enableCreatorStudio) {
+    navItems.push({
+      route: 'studio',
+      label: 'Studio',
+      icon: <Clapperboard className="w-4 h-4" aria-hidden="true" />,
+    });
   }
 
   return (
-    <header className="no-print sticky top-0 z-30 bg-heritage-ink border-b border-heritage-brass/25 pt-safe">
-      <div className="barber-hairline" aria-hidden="true" />
-      <div className="max-w-7xl mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
-        {/* Brand Identity — clicking navigates strictly to /book (NEVER bypasses to Boss HQ!) */}
-        <button
-          type="button"
-          onClick={() => onNavigate('book')}
-          className="btn-tactile flex items-center gap-2 shrink-0 text-left rounded-lg py-1 pr-1"
-        >
-          <img
-            src={BRAND_PROFILE.crestUrl}
-            alt="LIEM BARBER SHOP"
-            width={34}
-            height={34}
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full object-contain border border-heritage-brass/40 bg-heritage-ivory shrink-0"
-          />
-          <div>
-            <span className="block font-display text-sm sm:text-base font-bold text-heritage-ivory leading-tight whitespace-nowrap">
-              LIEM BARBER
-            </span>
-            <span className="hidden xl:block text-xs text-heritage-parchment leading-tight whitespace-nowrap">
-              {t(locale, 'brandSub')}
-            </span>
-          </div>
-        </button>
+    <header className="no-print sticky top-0 z-30 bg-heritage-ink/95 backdrop-blur-md border-b border-heritage-brass/20">
+      <div className="max-w-7xl mx-auto px-3 sm:px-5">
+        <div className="flex items-center justify-between gap-2 h-14 sm:h-16">
+          <button
+            type="button"
+            onClick={() => onNavigate('book')}
+            className="flex items-center gap-2 text-left min-w-0 shrink"
+          >
+            <img
+              src="/media/liem-crest.webp"
+              alt="LIEM BARBER SHOP"
+              width={32}
+              height={32}
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full object-contain border border-heritage-brass/40 bg-heritage-leather shrink-0"
+            />
+            <div className="min-w-0">
+              <p className="font-display font-bold text-xs sm:text-base tracking-tight text-heritage-ivory leading-tight truncate">
+                LIEM BARBER
+              </p>
+              <p className="text-xs text-heritage-parchment leading-tight truncate hidden sm:block">
+                {t(locale, 'brandSub')}
+              </p>
+            </div>
+          </button>
 
-        {/* Desktop Surface Nav (activates at lg=1024px so 768px tablet portrait uses clean 2nd row with 0px overflow) */}
-        <nav aria-label="Điều hướng phân hệ" className="hidden lg:flex items-center gap-1">
+          <nav aria-label="Điều hướng chính" className="hidden lg:flex items-center gap-1">
+            {navItems.map((item) => {
+              const active = activeRoute === item.route;
+              return (
+                <button
+                  key={item.route}
+                  type="button"
+                  onClick={() => onNavigate(item.route)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`btn-tactile inline-flex items-center gap-2 px-3 h-10 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-heritage-brass text-heritage-ink font-semibold'
+                      : 'text-heritage-parchment hover:text-heritage-ivory hover:bg-heritage-walnut'
+                  }`}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 relative">
+            <span
+              className={`hidden sm:inline-flex items-center gap-1.5 px-2 h-8 rounded-lg text-xs font-medium border whitespace-nowrap ${
+                isOnline
+                  ? 'border-heritage-sage/40 bg-heritage-sageSoft text-heritage-ivory'
+                  : 'border-heritage-oxblood bg-heritage-oxbloodSoft text-heritage-ivory'
+              }`}
+              title={isOnline ? t(locale, 'online') : t(locale, 'offline')}
+            >
+              {isOnline ? <Wifi className="w-3.5 h-3.5 text-heritage-sage" aria-hidden="true" /> : <WifiOff className="w-3.5 h-3.5 text-red-300" aria-hidden="true" />}
+              <span className="hidden xl:inline">{isOnline ? t(locale, 'online') : t(locale, 'offline')}</span>
+              {pendingOutbox > 0 && <span className="font-mono text-heritage-brass">({pendingOutbox})</span>}
+            </span>
+
+            {modules.enableLivingThemes && (
+              <div ref={themeMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setThemeOpen((v) => !v)}
+                  aria-expanded={themeOpen}
+                  aria-label={locale === 'vi' ? 'Đổi 8 giao diện sống động' : 'Switch Living Theme'}
+                  className="btn-tactile w-9 h-9 rounded-lg border border-heritage-ivory/15 bg-heritage-leather text-heritage-brass hover:border-heritage-brass inline-flex items-center justify-center"
+                >
+                  <Palette className="w-4 h-4" aria-hidden="true" />
+                </button>
+                {themeOpen && (
+                  <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-heritage-leather border border-heritage-brass/35 shadow-2xl p-3 z-50 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-heritage-ivory/10">
+                      <p className="text-xs font-bold text-heritage-ivory">
+                        {locale === 'vi' ? '8 Giao Diện Sống Động' : '8 Living Themes'}
+                      </p>
+                      <div className="inline-flex rounded-lg bg-heritage-ink p-0.5 border border-heritage-ivory/10 text-[11px]">
+                        {(['contain', 'cover'] as const).map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => onChangeThemeScale(m)}
+                            className={`px-2 py-1 rounded font-semibold ${
+                              themeScaleMode === m ? 'bg-heritage-brass text-heritage-ink' : 'text-heritage-parchment'
+                            }`}
+                          >
+                            {m === 'contain' ? (locale === 'vi' ? 'Trọn vẹn' : 'Fit') : (locale === 'vi' ? 'Tràn viền' : 'Fill')}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="space-y-1 max-h-64 overflow-y-auto">
+                      {LIVING_THEMES.map((th) => {
+                        const active = th.id === themeId;
+                        return (
+                          <button
+                            key={th.id}
+                            type="button"
+                            onClick={() => {
+                              onChangeTheme(th.id);
+                              setThemeOpen(false);
+                            }}
+                            className={`w-full text-left px-2.5 py-2 rounded-xl flex items-center gap-2.5 text-xs ${
+                              active
+                                ? 'bg-heritage-walnut border border-heritage-brass text-heritage-ivory'
+                                : 'hover:bg-heritage-ink/70 text-heritage-parchment'
+                            }`}
+                          >
+                            <span
+                              className="w-4 h-4 rounded-full border border-heritage-ivory/30 shrink-0"
+                              style={{ backgroundColor: th.swatchHex }}
+                            />
+                            <div className="min-w-0">
+                              <p className="font-semibold text-heritage-ivory truncate">
+                                {locale === 'vi' ? th.nameVi : th.nameEn}
+                              </p>
+                              <p className="text-[11px] text-heritage-parchment truncate">{th.taglineVi}</p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={onToggleAudio}
+              aria-label={audioEnabled ? t(locale, 'audioOn') : t(locale, 'audioOff')}
+              className="btn-tactile hidden sm:inline-flex w-9 h-9 rounded-lg border border-heritage-ivory/15 bg-heritage-leather text-heritage-parchment hover:text-heritage-ivory items-center justify-center"
+            >
+              {audioEnabled ? <Volume2 className="w-4 h-4 text-heritage-brass" aria-hidden="true" /> : <VolumeX className="w-4 h-4" aria-hidden="true" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleLocale}
+              className="btn-tactile px-2 h-8 sm:h-9 rounded-lg border border-heritage-ivory/15 bg-heritage-leather text-xs font-mono font-semibold text-heritage-ivory hover:border-heritage-brass/60"
+            >
+              {locale.toUpperCase()}
+            </button>
+
+            {session ? (
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="btn-tactile inline-flex items-center gap-1.5 px-2 sm:px-2.5 h-8 sm:h-9 rounded-lg border border-heritage-brass/40 bg-heritage-walnut text-xs font-medium text-heritage-ivory hover:bg-heritage-oxbloodSoft"
+                title={t(locale, 'signOut')}
+              >
+                <Shield className="w-3.5 h-3.5 text-heritage-brass shrink-0" aria-hidden="true" />
+                <span className="hidden xl:inline max-w-[110px] truncate">{session.name}</span>
+                <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onNavigate('pos')}
+                className="btn-tactile px-2.5 sm:px-3 h-8 sm:h-9 rounded-lg border border-heritage-brass/50 bg-heritage-leather text-xs font-semibold text-heritage-brass hover:bg-heritage-brass hover:text-heritage-ink whitespace-nowrap"
+              >
+                {t(locale, 'staffLogin')}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Mobile / Tablet navigation row */}
+        <nav aria-label="Điều hướng di động" className="flex lg:hidden items-center gap-1 pb-2 overflow-x-auto max-w-full">
           {navItems.map((item) => {
             const active = activeRoute === item.route;
             return (
@@ -89,10 +287,10 @@ export const AppShellHeader: React.FC<AppShellHeaderProps> = ({
                 type="button"
                 onClick={() => onNavigate(item.route)}
                 aria-current={active ? 'page' : undefined}
-                className={`btn-tactile inline-flex items-center gap-1.5 px-3 h-10 rounded-xl text-sm font-semibold whitespace-nowrap ${
+                className={`btn-tactile inline-flex items-center justify-center gap-1.5 px-3 h-9 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 ${
                   active
-                    ? 'bg-heritage-brass text-heritage-ink'
-                    : 'text-heritage-parchment hover:text-heritage-ivory hover:bg-heritage-leather'
+                    ? 'bg-heritage-brass text-heritage-ink font-semibold'
+                    : 'bg-heritage-leather text-heritage-parchment border border-heritage-ivory/10'
                 }`}
               >
                 {item.icon}
@@ -101,90 +299,7 @@ export const AppShellHeader: React.FC<AppShellHeaderProps> = ({
             );
           })}
         </nav>
-
-        {/* Compact Right Controls — guaranteed zero horizontal overflow even at 320px */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span
-            title={isOnline ? t(locale, 'online') : t(locale, 'offline')}
-            className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 h-9 rounded-lg border text-xs font-medium num-tabular ${
-              isOnline
-                ? 'border-heritage-sage/40 bg-heritage-sageSoft text-heritage-ivory'
-                : 'border-heritage-oxblood bg-heritage-oxbloodSoft text-heritage-ivory'
-            }`}
-          >
-            {isOnline ? <Wifi className="w-3.5 h-3.5" aria-hidden="true" /> : <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />}
-            <span className="hidden xl:inline">{isOnline ? t(locale, 'online') : t(locale, 'offline')}</span>
-            {pendingOutbox > 0 && <span>({pendingOutbox})</span>}
-          </span>
-
-          <button
-            type="button"
-            onClick={onToggleAudio}
-            aria-label={audioEnabled ? t(locale, 'audioOn') : t(locale, 'audioOff')}
-            title={audioEnabled ? t(locale, 'audioOn') : t(locale, 'audioOff')}
-            className="btn-tactile inline-flex items-center justify-center w-10 h-10 rounded-xl border border-heritage-ivory/15 bg-heritage-leather text-heritage-parchment hover:text-heritage-ivory hover:border-heritage-brass"
-          >
-            {audioEnabled ? <Volume2 className="w-4 h-4 text-heritage-brass" aria-hidden="true" /> : <VolumeX className="w-4 h-4" aria-hidden="true" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleLocale}
-            aria-label="Chuyển ngôn ngữ VI / EN"
-            className="btn-tactile inline-flex items-center justify-center px-2.5 h-10 rounded-xl border border-heritage-ivory/15 bg-heritage-leather text-xs font-bold text-heritage-ivory hover:border-heritage-brass"
-          >
-            {locale === 'vi' ? 'VI' : 'EN'}
-          </button>
-
-          {session ? (
-            <button
-              type="button"
-              onClick={onSignOut}
-              aria-label={t(locale, 'signOut')}
-              title={`${session.name} (${session.role}) — ${t(locale, 'signOut')}`}
-              className="btn-tactile inline-flex items-center gap-1.5 px-2.5 h-10 rounded-xl border border-heritage-brass/40 bg-heritage-walnut text-xs font-semibold text-heritage-ivory hover:border-heritage-brass"
-            >
-              <LogOut className="w-4 h-4 text-heritage-brass" aria-hidden="true" />
-              <span className="hidden lg:inline max-w-[110px] truncate">{session.name}</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onNavigate('pos')}
-              aria-label={t(locale, 'staffLogin')}
-              className="btn-tactile inline-flex items-center gap-1.5 px-2.5 sm:px-3 h-10 rounded-xl border border-heritage-brass/40 bg-heritage-leather text-xs font-semibold text-heritage-brass hover:bg-heritage-walnut"
-            >
-              <Shield className="w-4 h-4" aria-hidden="true" />
-              <span className="hidden sm:inline">{t(locale, 'staffLogin')}</span>
-            </button>
-          )}
-        </div>
       </div>
-
-      {/* Mobile/Tablet-Portrait Compact Surface Strip (visible < lg, 0px overflow down to 320px) */}
-      <nav aria-label="Điều hướng di động" className="lg:hidden border-t border-heritage-ivory/10 bg-heritage-leather px-2 py-1.5">
-        <div className={`grid gap-1 ${showHq ? 'grid-cols-4' : 'grid-cols-3'}`}>
-          {navItems.map((item) => {
-            const active = activeRoute === item.route;
-            return (
-              <button
-                key={item.route}
-                type="button"
-                onClick={() => onNavigate(item.route)}
-                aria-current={active ? 'page' : undefined}
-                className={`btn-tactile flex items-center justify-center gap-1 h-10 px-1.5 rounded-lg text-xs font-semibold truncate ${
-                  active
-                    ? 'bg-heritage-brass text-heritage-ink'
-                    : 'text-heritage-parchment hover:text-heritage-ivory'
-                }`}
-              >
-                {item.icon}
-                <span className="truncate">{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
     </header>
   );
 };

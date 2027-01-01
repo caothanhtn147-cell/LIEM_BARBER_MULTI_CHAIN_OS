@@ -22,6 +22,10 @@ const requiredStatic = [
   'icon-512.png',
   'apple-touch-icon.png',
   'media/liem-crest.webp',
+  'media/lookbook-fade.webp',
+  'media/lookbook-pompadour.webp',
+  'media/lookbook-premlock.webp',
+  'media/shop-interior.webp',
 ];
 for (const rel of requiredStatic) {
   const full = path.join(DIST, rel);
@@ -61,6 +65,8 @@ const forbiddenPatterns = [
   { name: 'HARDCODED_BACKDOOR_999999', re: /inputPin\s*===\s*['"]999999['"]/ },
   { name: 'THIRD_PARTY_QR_EXFIL', re: /api\.qrserver\.com/i },
   { name: 'UNSAFE_LOCALSTORAGE_CLEAR', re: /localStorage\.clear\s*\(/ },
+  { name: 'PLACEHOLDER_BANK_1019868712', re: /1019868712/ },
+  { name: 'PLACEHOLDER_BANK_190916583399', re: /190916583399/ },
 ];
 
 function walkFiles(dir, exts) {
@@ -92,7 +98,7 @@ for (const file of filesToScan) {
   }
 }
 
-console.log('=== LIEM BARBER V6.0 BUNDLE & SECURITY GATE ===');
+console.log('=== LIEM BARBER V7.0 BUNDLE & SECURITY GATE ===');
 console.log(`index.html raw: ${indexHtml.length} B (gzip: ${htmlGz} B)`);
 console.log(`Initial entry gzipped total: ${(entryGzTotal / 1024).toFixed(1)} KB / 300 KB budget`);
 for (const line of assetSummary) console.log(`  - ${line}`);

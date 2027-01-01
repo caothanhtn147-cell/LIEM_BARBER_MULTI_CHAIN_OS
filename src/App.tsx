@@ -1,40 +1,39 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AuditEvent,
   AuthSession,
-  Booking,
-  Branch,
-  ChairState,
-  CommissionRecord,
+  HallOfFameState,
   Locale,
-  PosTicket,
-  ServiceItem,
-  StaffAccount,
+  ModuleSettings,
   SurfaceRoute,
-  TaxpayerEntity,
+  ThemeId,
+  ThemeScaleMode,
 } from './core/types';
-import { db, ensureSeeded } from './core/db';
-import { SEED_BRANCHES, SEED_SERVICES } from './core/seedData';
-import { canAccessSurface, clearSession, loadVerifiedSession } from './core/auth';
-import { flushOutboxToCloud, setCloudJwt } from './core/cloudSync';
+import { db, ensureSeeded, useDexieQuery } from './core/db';
+import {
+  DEFAULT_MODULE_SETTINGS,
+  SEED_BRANCHES,
+  SEED_HALL_OF_FAME,
+  SEED_SERVICES,
+} from './core/seedData';
+import { canAccessBranch, canAccessSurface, clearSession, loadVerifiedSession } from './core/auth';
+import { flushOutboxToCloud, pullStaffStateFromCloud, setCloudJwt } from './core/cloudSync';
 import { tactileAudio } from './core/audio';
 import { t } from './core/i18n';
 import { AppShellHeader } from './components/AppShellHeader';
 import { StaffAuthGate } from './components/StaffAuthGate';
+import { LivingBackdrop } from './components/LivingBackdrop';
+import { ChicanoRadioDock } from './components/ChicanoRadioDock';
+import { FeedbackModal } from './components/FeedbackModal';
 
-// Route-level code splitting: Customer Booking stays lean; POS/HQ/Queue load strictly on demand
-const BookingSurface = lazy(() =>
-  import('./surfaces/BookingSurface').then((m) => ({ default: m.BookingSurface }))
-);
-const PosSurface = lazy(() =>
-  import('./surfaces/PosSurface').then((m) => ({ default: m.PosSurface }))
-);
-const HqSurface = lazy(() =>
-  import('./surfaces/HqSurface').then((m) => ({ default: m.HqSurface }))
-);
-const QueueDisplaySurface = lazy(() =>
-  import('./surfaces/QueueDisplaySurface').then((m) => ({ default: m.QueueDisplaySurface }))
-);
+const BookingSurface = lazy(() => import('./surfaces/BookingSurface').then((m) => ({ default: m.BookingSurface })));
+const PosSurface = lazy(() => import('./surfaces/PosSurface').then((m) => ({ default: m.PosSurface })));
+const HqSurface = lazy(() => import('./surfaces/HqSurface').then((m) => ({ default: m.HqSurface })));
+const QueueDisplaySurface = lazy(() => import('./surfaces/QueueDisplaySurface').then((m) => ({ default: m.QueueDisplaySurface })));
+const AcademySurface = lazy(() => import('./surfaces/AcademySurface').then((m) => ({ default: m.AcademySurface })));
+const CreatorStudioSurface = lazy(() => import('./surfaces/CreatorStudioSurface').then((m) => ({ default: m.CreatorStudioSurface })));
+
+const THEME_STORAGE_KEY = 'LIEM_V7_THEME_ID';
+const THEME_SCALE_STORAGE_KEY = 'LIEM_V7_THEME_SCALE';
 
 function parseRouteFromLocation(): { route: SurfaceRoute; branchParam?: string } {
   const path = window.location.pathname.toLowerCase();
@@ -42,16 +41,11 @@ function parseRouteFromLocation(): { route: SurfaceRoute; branchParam?: string }
   const legacyTab = (params.get('tab') || '').toLowerCase();
   const branchParam = params.get('branch') || undefined;
 
-  // Map both clean V6 paths and legacy ?tab= queries, while RBAC gate strictly blocks unauthorized entry!
-  if (path.startsWith('/hq') || legacyTab === 'boss' || legacyTab === 'master_admin') {
-    return { route: 'hq', branchParam };
-  }
-  if (path.startsWith('/pos') || legacyTab === 'stylist' || legacyTab === 'cashier') {
-    return { route: 'pos', branchParam };
-  }
-  if (path.startsWith('/queue')) {
-    return { route: 'queue', branchParam };
-  }
+  if (path.startsWith('/hq') || legacyTab === 'boss' || legacyTab === 'master_admin') return { route: 'hq', branchParam };
+  if (path.startsWith('/pos') || legacyTab === 'stylist' || legacyTab === 'cashier') return { route: 'pos', branchParam };
+  if (path.startsWith('/queue')) return { route: 'queue', branchParam };
+  if (path.startsWith('/academy')) return { route: 'academy', branchParam };
+  if (path.startsWith('/studio')) return { route: 'studio', branchParam };
   return { route: 'book', branchParam };
 }
 
@@ -59,80 +53,226 @@ export default function App() {
   const initialLoc = parseRouteFromLocation();
   const [route, setRoute] = useState<SurfaceRoute>(initialLoc.route);
   const [branchParam, setBranchParam] = useState<string | undefined>(initialLoc.branchParam);
-  const [locale, setLocale] = useState<Locale>(() => {
-    const saved = localStorage.getItem('LIEM_V6_LOCALE');
-    return saved === 'en' ? 'en' : 'vi';
-  });
-  const [session, setSession] = useState<AuthSession | null>(null);
-  const [isOnline, setIsOnline] = useState<boolean>(
-    typeof navigator !== 'undefined' ? navigator.onLine : true
+  const [locale, setLocale] = useState<Locale>(() => (localStorage.getItem('LIEM_V6_LOCALE') === 'en' ? 'en' : 'vi'));
+  const [themeId, setThemeId] = useState<ThemeId>(() => (localStorage.getItem(THEME_STORAGE_KEY) as ThemeId) || 'heritage');
+  const [themeScaleMode, setThemeScaleMode] = useState<ThemeScaleMode>(
+    () => (localStorage.getItem(THEME_SCALE_STORAGE_KEY) === 'cover' ? 'cover' : 'contain')
   );
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [audioEnabled, setAudioEnabled] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [ready, setReady] = useState(false);
 
-  const [taxpayers, setTaxpayers] = useState<TaxpayerEntity[]>([]);
-  const [branches, setBranches] = useState<Branch[]>([]);
-  const [staff, setStaff] = useState<StaffAccount[]>([]);
-  const [services, setServices] = useState<ServiceItem[]>([]);
-  const [chairs, setChairs] = useState<ChairState[]>([]);
-  const [bookings, setBookings] = useState<Booking[]>([]);
-  const [tickets, setTickets] = useState<PosTicket[]>([]);
-  const [commissions, setCommissions] = useState<CommissionRecord[]>([]);
-  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
-  const [pendingOutbox, setPendingOutbox] = useState(0);
+  // Reactive Dexie Live Queries — zero manual full-table reload loops
+  const rawBranches = useDexieQuery(() => db.branches.toArray(), [], []);
+  const rawServices = useDexieQuery(() => db.services.toArray(), [], []);
+  const artShowcase = useDexieQuery(() => db.artShowcase.toArray(), [], []);
+  const announcements = useDexieQuery(
+    () => db.announcements.orderBy('createdAtIso').reverse().toArray(),
+    [],
+    []
+  );
+  const appConfigRows = useDexieQuery(() => db.appConfig.toArray(), [], []);
+  const pendingOutbox = useDexieQuery(() => db.outbox.where('status').equals('pending').count(), [], 0);
 
-  const hydrateFromDb = useCallback(async (activeSession: AuthSession | null = session) => {
-    await ensureSeeded();
-    const [br, st, sv, ch, bk, ob] = await Promise.all([
-      db.branches.toArray(),
-      db.staff.toArray(),
-      db.services.toArray(),
-      db.chairs.toArray(),
-      db.bookings.toArray(),
-      db.outbox.where('status').equals('pending').count(),
-    ]);
-    const branchRank = new Map(SEED_BRANCHES.map((b, i) => [b.id, i]));
-    const serviceRank = new Map(SEED_SERVICES.map((s, i) => [s.id, i]));
-    br.sort((a, b) => (branchRank.get(a.id) ?? 999) - (branchRank.get(b.id) ?? 999));
-    sv.sort((a, b) => (serviceRank.get(a.id) ?? 999) - (serviceRank.get(b.id) ?? 999));
+  // Public booking occupancy NEVER leaks customerName, customerPhone, note, or consent flags to unauthenticated surfaces
+  const publicBookings = useDexieQuery(
+    async () => {
+      const rows = await db.bookings.toArray();
+      return rows.map((b, idx) => {
+        const suffix = b.bookingCode.length >= 3 ? b.bookingCode.slice(-3) : String(idx + 1).padStart(3, '0');
+        return {
+          ...b,
+          bookingCode: `#${suffix}`,
+          customerName: `Khách #${suffix}`,
+          customerPhone: '',
+          note: '',
+          voucherCode: null,
+          consentServiceProfile: false,
+          consentPublicGallery: false,
+        };
+      });
+    },
+    [],
+    []
+  );
+  const publicChairs = useDexieQuery(
+    async () => {
+      const rows = await db.chairs.toArray();
+      return rows.map((c) => ({
+        ...c,
+        clientName: c.status === 'available' ? null : `Khách Ghế #${c.chairNumber}`,
+        clientPhone: null,
+        crmNote: '',
+        beforePhotoUrl: null,
+        afterPhotoUrl: null,
+        items: [],
+      }));
+    },
+    [],
+    []
+  );
 
-    setBranches(br);
-    setStaff(st);
-    setServices(sv);
-    setChairs(ch);
-    setBookings(bk);
-    setPendingOutbox(ob);
+  // Public stylized roster NEVER exposes pinSalt, pinHash, baseSalary, or commission percentages
+  const publicStylists = useDexieQuery(
+    async () => {
+      const rows = await db.staff.toArray();
+      return rows
+        .filter((s) => s.active && (s.role === 'stylist' || s.role === 'color_perm_master' || s.role === 'store_manager'))
+        .map((s) => ({
+          ...s,
+          pinSalt: '',
+          pinHash: '',
+          baseSalary: 0,
+          commissionCutPct: 0,
+          commissionChemicalPct: 0,
+          commissionProductPct: 0,
+        }));
+    },
+    [],
+    []
+  );
 
-    // Strictly scope sensitive financial/tax/audit tables to authenticated staff sessions only
+  // Strictly scope sensitive staff credentials, financial, tax, feedback & audit tables to staff routes / sessions
+  const authKey = session?.staffId ?? '';
+  const needsStaffAuthList = route === 'pos' || route === 'hq' || route === 'studio';
+  const staff = useDexieQuery(
+    async () => {
+      if (!needsStaffAuthList && !authKey) return [];
+      const rows = await db.staff.toArray();
+      if (!session) {
+        // Pre-auth login picker ONLY receives display metadata; never pinSalt, pinHash, salary, or commissions
+        return rows
+          .filter((s) => s.active)
+          .map((s) => ({
+            ...s,
+            pinSalt: '',
+            pinHash: '',
+            baseSalary: 0,
+            commissionCutPct: 0,
+            commissionChemicalPct: 0,
+            commissionProductPct: 0,
+          }));
+      }
+      if (canAccessSurface(session, 'hq')) {
+        return rows.map((s) => ({ ...s, pinSalt: '', pinHash: '' }));
+      }
+      return rows
+        .filter((s) => canAccessBranch(session, s.branchId) || s.branchId === 'all')
+        .map((s) => ({ ...s, pinSalt: '', pinHash: '' }));
+    },
+    [authKey, needsStaffAuthList, session?.branchId, session?.role],
+    []
+  );
+  const feedbacks = useDexieQuery(
+    () => (authKey && canAccessSurface(session, 'hq') ? db.feedbacks.orderBy('createdAtIso').reverse().toArray() : Promise.resolve([])),
+    [authKey, session?.role],
+    []
+  );
+  const authScopeKey = `${session?.staffId ?? ''}:${session?.role ?? ''}:${session?.branchId ?? ''}`;
+  const bookings = useDexieQuery(
+    async () => {
+      if (!session) return [];
+      const rows = await db.bookings.toArray();
+      return rows.filter((b) => canAccessBranch(session, b.branchId));
+    },
+    [authScopeKey],
+    []
+  );
+  const staffChairs = useDexieQuery(
+    async () => {
+      if (!session) return [];
+      const rows = await db.chairs.toArray();
+      return rows.filter((c) => canAccessBranch(session, c.branchId));
+    },
+    [authScopeKey],
+    []
+  );
+  const taxpayers = useDexieQuery(() => (session ? db.taxpayers.toArray() : Promise.resolve([])), [authScopeKey], []);
+  const tickets = useDexieQuery(
+    async () => {
+      if (!session) return [];
+      const rows = await db.tickets.toArray();
+      return rows.filter((tk) => canAccessBranch(session, tk.branchId));
+    },
+    [authScopeKey],
+    []
+  );
+  const commissions = useDexieQuery(
+    async () => {
+      if (!session) return [];
+      const rows = await db.commissions.toArray();
+      return rows.filter((cm) => canAccessBranch(session, cm.branchId));
+    },
+    [authScopeKey],
+    []
+  );
+  const auditEvents = useDexieQuery(
+    async () => {
+      if (!session) return [];
+      const rows = await db.auditEvents.toArray();
+      return rows.filter((ev) => ev.branchId === 'all' ? canAccessSurface(session, 'hq') : canAccessBranch(session, ev.branchId));
+    },
+    [authScopeKey],
+    []
+  );
+  const shifts = useDexieQuery(
+    async () => {
+      if (!session) return [];
+      const rows = await db.shifts.toArray();
+      return rows.filter((sh) => canAccessBranch(session, sh.branchId));
+    },
+    [authScopeKey],
+    []
+  );
+  const inventory = useDexieQuery(
+    async () => {
+      if (!session) return [];
+      const rows = await db.inventory.toArray();
+      return rows.filter((inv) => canAccessBranch(session, inv.branchId));
+    },
+    [authScopeKey],
+    []
+  );
+
+  const branches = useMemo(() => {
+    const rank = new Map(SEED_BRANCHES.map((b, i) => [b.id, i]));
+    return [...rawBranches].sort((a, b) => (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999));
+  }, [rawBranches]);
+
+  const services = useMemo(() => {
+    const rank = new Map(SEED_SERVICES.map((s, i) => [s.id, i]));
+    return [...rawServices].sort((a, b) => (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999));
+  }, [rawServices]);
+
+  const modules = useMemo<ModuleSettings>(() => {
+    const row = appConfigRows.find((r) => r.key === 'module_settings');
+    if (!row) return DEFAULT_MODULE_SETTINGS;
+    try {
+      return { ...DEFAULT_MODULE_SETTINGS, ...(JSON.parse(row.valueJson) as Partial<ModuleSettings>) };
+    } catch {
+      return DEFAULT_MODULE_SETTINGS;
+    }
+  }, [appConfigRows]);
+
+  const hallOfFame = useMemo<HallOfFameState>(() => {
+    const row = appConfigRows.find((r) => r.key === 'hall_of_fame');
+    if (!row) return SEED_HALL_OF_FAME;
+    try {
+      return { ...SEED_HALL_OF_FAME, ...(JSON.parse(row.valueJson) as Partial<HallOfFameState>) };
+    } catch {
+      return SEED_HALL_OF_FAME;
+    }
+  }, [appConfigRows]);
+
+  const triggerSync = useCallback(async (activeSession: AuthSession | null = session) => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    await flushOutboxToCloud();
     if (activeSession) {
-      const [tp, tk, cm, au] = await Promise.all([
-        db.taxpayers.toArray(),
-        db.tickets.toArray(),
-        db.commissions.toArray(),
-        db.auditEvents.toArray(),
-      ]);
-      setTaxpayers(tp);
-      setTickets(tk);
-      setCommissions(cm);
-      setAuditEvents(au);
-    } else {
-      setTaxpayers([]);
-      setTickets([]);
-      setCommissions([]);
-      setAuditEvents([]);
+      await pullStaffStateFromCloud(activeSession.branchId);
     }
   }, [session]);
-
-  const syncAndHydrate = useCallback(async (activeSession: AuthSession | null = session) => {
-    await hydrateFromDb(activeSession);
-    if (typeof navigator === 'undefined' || navigator.onLine) {
-      const synced = await flushOutboxToCloud();
-      if (synced > 0) {
-        const remaining = await db.outbox.where('status').equals('pending').count();
-        setPendingOutbox(remaining);
-      }
-    }
-  }, [hydrateFromDb, session]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -141,26 +281,20 @@ export default function App() {
   useEffect(() => {
     let mounted = true;
     void (async () => {
-      const verifiedSession = await loadVerifiedSession();
-      await hydrateFromDb(verifiedSession);
+      await ensureSeeded();
+      const verified = await loadVerifiedSession();
       if (!mounted) return;
-      setSession(verifiedSession);
-      setLoading(false);
+      setSession(verified);
+      setReady(true);
       if (typeof navigator === 'undefined' || navigator.onLine) {
-        const synced = await flushOutboxToCloud();
-        if (mounted && synced > 0) {
-          setPendingOutbox(await db.outbox.where('status').equals('pending').count());
-        }
+        await flushOutboxToCloud();
+        if (verified) await pullStaffStateFromCloud(verified.branchId);
       }
     })();
 
     const onOnline = () => {
       setIsOnline(true);
-      void flushOutboxToCloud().then(async (synced) => {
-        if (synced > 0) {
-          setPendingOutbox(await db.outbox.where('status').equals('pending').count());
-        }
-      });
+      void flushOutboxToCloud();
     };
     const onOffline = () => setIsOnline(false);
     const onPopState = () => {
@@ -178,7 +312,7 @@ export default function App() {
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('popstate', onPopState);
     };
-  }, [hydrateFromDb]);
+  }, []);
 
   const navigate = useCallback((nextRoute: SurfaceRoute) => {
     const targetPath = `/${nextRoute}`;
@@ -188,47 +322,23 @@ export default function App() {
     const apply = () => setRoute(nextRoute);
     const docWithVt = document as Document & { startViewTransition?: (cb: () => void) => void };
     const prefersReduced =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!prefersReduced && typeof docWithVt.startViewTransition === 'function') {
-      docWithVt.startViewTransition(apply);
-    } else {
-      apply();
-    }
+      typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!prefersReduced && typeof docWithVt.startViewTransition === 'function') docWithVt.startViewTransition(apply);
+    else apply();
   }, []);
-
-  const handleToggleLocale = () => {
-    const next: Locale = locale === 'vi' ? 'en' : 'vi';
-    setLocale(next);
-    localStorage.setItem('LIEM_V6_LOCALE', next);
-    document.documentElement.lang = next;
-  };
-
-  const handleToggleAudio = () => {
-    const next = !audioEnabled;
-    setAudioEnabled(next);
-    tactileAudio.setEnabled(next);
-    if (next) tactileAudio.playTick();
-  };
 
   const handleSignOut = () => {
     clearSession();
     setCloudJwt(null);
     setSession(null);
-    setTaxpayers([]);
-    setTickets([]);
-    setCommissions([]);
-    setAuditEvents([]);
-    if (route === 'pos' || route === 'hq') {
-      navigate('book');
-    }
+    if (route === 'pos' || route === 'hq' || route === 'studio') navigate('book');
   };
 
   const renderSurface = () => {
-    if (loading) {
+    if (!ready) {
       return (
         <div className="max-w-5xl mx-auto px-4 py-12 text-center text-sm text-heritage-parchment">
-          Đang nạp dữ liệu LIEM BARBER OS V6.0...
+          Đang nạp dữ liệu LIEM BARBER OS V7.0...
         </div>
       );
     }
@@ -239,24 +349,39 @@ export default function App() {
           locale={locale}
           branches={branches}
           services={services}
-          staff={staff}
-          bookings={bookings}
+          staff={publicStylists}
+          bookings={publicBookings}
+          artShowcase={artShowcase}
+          hallOfFame={hallOfFame}
+          modules={modules}
           initialBranchId={branchParam}
-          onDataChanged={() => void syncAndHydrate()}
+          onOpenFeedback={() => setFeedbackOpen(true)}
+          onDataChanged={() => void triggerSync()}
         />
       );
     }
 
     if (route === 'queue') {
-      return (
-        <QueueDisplaySurface
-          locale={locale}
-          branches={branches}
-          chairs={chairs}
-          bookings={bookings}
-          staff={staff}
-        />
-      );
+      return <QueueDisplaySurface locale={locale} branches={branches} chairs={publicChairs} bookings={publicBookings} staff={publicStylists} />;
+    }
+
+    if (route === 'academy') {
+      return <AcademySurface locale={locale} />;
+    }
+
+    if (route === 'studio') {
+      if (!canAccessSurface(session, 'studio')) {
+        return (
+          <StaffAuthGate
+            locale={locale}
+            staffList={staff}
+            requiredRoleLabel="Creator Studio"
+            currentSession={session}
+            onAuthenticated={(s) => { setSession(s); void triggerSync(s); }}
+          />
+        );
+      }
+      return <CreatorStudioSurface locale={locale} artShowcase={artShowcase} />;
     }
 
     if (route === 'pos') {
@@ -267,10 +392,7 @@ export default function App() {
             staffList={staff}
             requiredRoleLabel={t(locale, 'navPos')}
             currentSession={session}
-            onAuthenticated={(s) => {
-              setSession(s);
-              void syncAndHydrate(s);
-            }}
+            onAuthenticated={(s) => { setSession(s); void triggerSync(s); }}
           />
         );
       }
@@ -282,16 +404,20 @@ export default function App() {
           taxpayers={taxpayers}
           staff={staff}
           services={services}
-          chairs={chairs}
+          chairs={staffChairs}
           bookings={bookings}
           tickets={tickets}
+          shifts={shifts}
+          inventory={inventory}
+          announcements={announcements}
+          modules={modules}
           isOnline={isOnline}
-          onDataChanged={() => void syncAndHydrate()}
+          onOpenFeedback={() => setFeedbackOpen(true)}
+          onDataChanged={() => void triggerSync()}
         />
       );
     }
 
-    // Surface C: HQ Console — Strictly Boss / Super Admin RBAC
     if (!canAccessSurface(session, 'hq')) {
       return (
         <StaffAuthGate
@@ -300,10 +426,7 @@ export default function App() {
           requiredRoleLabel={t(locale, 'navHq')}
           currentSession={session}
           forbiddenMessage={session ? t(locale, 'authForbiddenHq') : undefined}
-          onAuthenticated={(s) => {
-            setSession(s);
-            void syncAndHydrate(s);
-          }}
+          onAuthenticated={(s) => { setSession(s); void triggerSync(s); }}
         />
       );
     }
@@ -315,18 +438,26 @@ export default function App() {
         branches={branches}
         taxpayers={taxpayers}
         staff={staff}
-        chairs={chairs}
+        chairs={staffChairs}
         bookings={bookings}
         tickets={tickets}
         commissions={commissions}
         auditEvents={auditEvents}
-        onDataChanged={() => void syncAndHydrate()}
+        shifts={shifts}
+        announcements={announcements}
+        feedbacks={feedbacks}
+        artShowcase={artShowcase}
+        hallOfFame={hallOfFame}
+        modules={modules}
+        onDataChanged={() => void triggerSync()}
       />
     );
   };
 
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-heritage-ink text-heritage-ivory font-sans">
+    <div className="min-h-[100dvh] flex flex-col text-heritage-ivory font-sans relative">
+      <LivingBackdrop themeId={themeId} scaleMode={themeScaleMode} enabled={modules.enableLivingThemes} />
+
       <AppShellHeader
         locale={locale}
         activeRoute={route}
@@ -334,13 +465,32 @@ export default function App() {
         isOnline={isOnline}
         pendingOutbox={pendingOutbox}
         audioEnabled={audioEnabled}
+        themeId={themeId}
+        themeScaleMode={themeScaleMode}
+        modules={modules}
         onNavigate={navigate}
-        onToggleLocale={handleToggleLocale}
-        onToggleAudio={handleToggleAudio}
+        onToggleLocale={() => {
+          const next: Locale = locale === 'vi' ? 'en' : 'vi';
+          setLocale(next);
+          localStorage.setItem('LIEM_V6_LOCALE', next);
+        }}
+        onToggleAudio={() => {
+          const next = !audioEnabled;
+          setAudioEnabled(next);
+          tactileAudio.setEnabled(next);
+          if (next) tactileAudio.playTick();
+        }}
+        onChangeTheme={(id) => {
+          setThemeId(id);
+          localStorage.setItem(THEME_STORAGE_KEY, id);
+        }}
+        onChangeThemeScale={(mode) => {
+          setThemeScaleMode(mode);
+          localStorage.setItem(THEME_SCALE_STORAGE_KEY, mode);
+        }}
         onSignOut={handleSignOut}
       />
 
-      {/* IMPORTANT: <main> has NO z-index trap and NO retained CSS transform so portals & overlays never clip */}
       <main className="flex-1">
         <Suspense
           fallback={
@@ -352,6 +502,17 @@ export default function App() {
           {renderSurface()}
         </Suspense>
       </main>
+
+      <ChicanoRadioDock locale={locale} enabled={modules.enableRadio} />
+
+      <FeedbackModal
+        open={feedbackOpen}
+        locale={locale}
+        branches={branches}
+        defaultAuthorName={session?.name ?? ''}
+        defaultAuthorRole={session?.role ?? 'customer'}
+        onClose={() => setFeedbackOpen(false)}
+      />
     </div>
   );
 }

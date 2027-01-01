@@ -213,10 +213,10 @@ const POS_ROLES = new Set<StaffRole>([
 ]);
 
 export function canAccessSurface(session: AuthSession | null, surface: SurfaceRoute): boolean {
-  if (surface === 'book' || surface === 'queue') return true;
+  if (surface === 'book' || surface === 'queue' || surface === 'academy') return true;
   if (!session) return false;
   if (surface === 'hq') return HQ_ROLES.has(session.role);
-  if (surface === 'pos') return POS_ROLES.has(session.role);
+  if (surface === 'pos' || surface === 'studio') return POS_ROLES.has(session.role);
   return false;
 }
 

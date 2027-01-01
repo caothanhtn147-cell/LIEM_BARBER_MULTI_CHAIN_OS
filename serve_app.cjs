@@ -3,7 +3,8 @@ const fs = require('fs');
 const path = require('path');
 
 const PORT = Number(process.env.PORT || 5174);
-const HOST = process.env.HOST || '127.0.0.1';
+const LAN_MODE = process.argv.includes('--lan') || process.env.LAN === '1';
+const HOST = process.env.HOST || (LAN_MODE ? '0.0.0.0' : '127.0.0.1');
 const DIST_DIR = fs.realpathSync(path.resolve(__dirname, 'dist'));
 
 const MIME_TYPES = {
@@ -31,7 +32,7 @@ function sendSecurityHeaders(res, relPath) {
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self)');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'"
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://liem-barber-v6-api.caothanhtn147.workers.dev; media-src 'self' https://streams.fluxfm.de https://ice1.somafm.com https://dublab.out.airtime.pro https://stream.zeno.fm; object-src 'none'; frame-ancestors 'none'"
   );
   // Only content-hashed /assets/* and immutable /fonts/* receive long-lived immutable cache
   const isImmutable = relPath.startsWith('assets/') || relPath.startsWith('fonts/');
@@ -119,5 +120,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`[LIEM BARBER OS V6.0] Serving securely at http://${HOST}:${PORT}`);
+  console.log(`[LIEM BARBER OS V7.0] Serving securely at http://${HOST}:${PORT}${LAN_MODE ? ' (LAN mode)' : ''}`);
 });
