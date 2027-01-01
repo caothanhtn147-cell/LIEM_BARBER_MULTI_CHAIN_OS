@@ -181,13 +181,19 @@ export const PosSurface: React.FC<PosSurfaceProps> = ({
     }
   };
 
+  const openChairSheetIfCompact = () => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setMobileChairSheetOpen(true);
+    }
+  };
+
   const handleSeatBooking = async (bk: Booking) => {
     const freeChair = branchChairs.find((c) => c.status === 'available');
     if (!freeChair) { showToast('Tất cả ghế đang phục vụ — hãy chốt 1 ghế trước.', true); return; }
     try {
       await seatClientOnChair(freeChair.id, bk.preferredStylistId ?? branchStylists[0]?.id ?? session.staffId, bk, null, session);
       setSelectedChairId(freeChair.id);
-      setMobileChairSheetOpen(true);
+      openChairSheetIfCompact();
       tactileAudio.playSuccess();
       showToast(`Đã mời ${bk.customerName} vào Ghế ${freeChair.chairNumber}.`);
       onDataChanged();
@@ -205,7 +211,7 @@ export const PosSurface: React.FC<PosSurfaceProps> = ({
     try {
       await seatClientOnChair(freeChair.id, walkInStylistId || session.staffId, null, { customerName: walkInName.trim() || 'Khách vãng lai', customerPhone: walkInPhone.trim(), service: svc, isWarranty: walkInWarranty }, session);
       setSelectedChairId(freeChair.id);
-      setMobileChairSheetOpen(true);
+      openChairSheetIfCompact();
       setWalkInOpen(false);
       setWalkInName('');
       setWalkInPhone('');
@@ -334,7 +340,7 @@ export const PosSurface: React.FC<PosSurfaceProps> = ({
             staff={staff}
             onSelectChair={(id) => {
               setSelectedChairId(id);
-              setMobileChairSheetOpen(true);
+              openChairSheetIfCompact();
             }}
             onSeatBooking={(bk) => void handleSeatBooking(bk)}
           />
@@ -427,14 +433,13 @@ export const PosSurface: React.FC<PosSurfaceProps> = ({
         </div>
       </div>
 
-      {/* Mobile Chair Ticket Bottom Sheet (< lg: instant access without scrolling 900px) */}
-      <div className="lg:hidden">
-        <PortalModal
-          open={mobileChairSheetOpen && Boolean(selectedChair)}
-          title={selectedChair ? `Ghế #${selectedChair.chairNumber}${selectedChair.clientName ? ` — ${selectedChair.clientName}` : ''}` : 'Chi tiết ghế'}
-          onClose={() => setMobileChairSheetOpen(false)}
-          maxWidthClass="max-w-lg"
-        >
+      {/* Mobile Chair Ticket Bottom Sheet (< 1024px ONLY: never portals onto Desktop 3-col POS) */}
+      <PortalModal
+        open={mobileChairSheetOpen && Boolean(selectedChair) && (typeof window === 'undefined' || window.innerWidth < 1024)}
+        title={selectedChair ? `Ghế #${selectedChair.chairNumber}${selectedChair.clientName ? ` — ${selectedChair.clientName}` : ''}` : 'Chi tiết ghế'}
+        onClose={() => setMobileChairSheetOpen(false)}
+        maxWidthClass="max-w-lg"
+      >
           <PosChairTicketPanel
             locale={locale}
             selectedChair={selectedChair}
@@ -476,7 +481,6 @@ export const PosSurface: React.FC<PosSurfaceProps> = ({
             }}
           />
         </PortalModal>
-      </div>
 
       {/* Walk-In Modal */}
       <PortalModal open={walkInOpen} title={t(locale, 'posAddWalkIn')} onClose={() => setWalkInOpen(false)}>

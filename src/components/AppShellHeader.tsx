@@ -92,7 +92,7 @@ export const AppShellHeader: React.FC<AppShellHeaderProps> = ({
   // Unauthenticated guests see a crisp 1-row customer header (zero internal POS/HQ clutter).
   // Authenticated staff/owners unlock operational navigation cleanly.
   const navItems: Array<{ route: SurfaceRoute; label: string; shortLabel: string; icon: React.ReactNode }> = [
-    { route: 'book', label: t(locale, 'navBook'), shortLabel: locale === 'vi' ? 'Đặt Lịch' : 'Book', icon: <Calendar className="w-4 h-4" aria-hidden="true" /> },
+    { route: 'book', label: t(locale, 'navBook'), shortLabel: locale === 'vi' ? 'Lịch' : 'Book', icon: <Calendar className="w-4 h-4" aria-hidden="true" /> },
   ];
 
   if (session) {
