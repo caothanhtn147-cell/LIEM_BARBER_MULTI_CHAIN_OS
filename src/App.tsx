@@ -362,7 +362,7 @@ export default function App() {
     if (!ready) {
       return (
         <div className="max-w-5xl mx-auto px-4 py-12 text-center text-sm text-heritage-parchment">
-          Đang nạp dữ liệu LIEM BARBER OS V7.0...
+          Đang nạp dữ liệu LIEM BARBER OS V7.5...
         </div>
       );
     }

@@ -36,19 +36,27 @@ export const QueueDisplaySurface: React.FC<QueueDisplaySurfaceProps> = ({
   useEffect(() => {
     if (!branch?.id) return;
     let active = true;
-    const pull = async () => {
+    let retryTimer: number | undefined;
+    const pull = async (allowRetry = false) => {
       setSyncing(true);
       const snap = await pollPublicQueueFromCloud(branch.id);
       if (active) {
-        if (snap.ok) setCloudQueue(snap);
-        setSyncing(false);
+        if (snap.ok) {
+          setCloudQueue(snap);
+          setSyncing(false);
+        } else if (allowRetry) {
+          retryTimer = window.setTimeout(() => void pull(false), 1800);
+        } else {
+          setSyncing(false);
+        }
       }
     };
-    void pull();
-    const timer = window.setInterval(() => void pull(), 12_000);
+    void pull(true);
+    const timer = window.setInterval(() => void pull(false), 12_000);
     return () => {
       active = false;
       window.clearInterval(timer);
+      if (retryTimer) window.clearTimeout(retryTimer);
     };
   }, [branch?.id]);
 
@@ -135,7 +143,7 @@ export const QueueDisplaySurface: React.FC<QueueDisplaySurfaceProps> = ({
           </span>
           <span className="inline-flex items-center gap-1.5 px-3 h-11 rounded-xl bg-heritage-ink border border-heritage-ivory/15 text-xs font-mono text-heritage-sage shrink-0">
             <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} aria-hidden="true" />
-            <span>{cloudQueue?.ok ? 'D1 LIVE' : 'LOCAL'}</span>
+            <span>{cloudQueue?.ok ? 'D1 LIVE' : syncing ? 'ĐANG ĐỒNG BỘ...' : 'LOCAL'}</span>
           </span>
         </div>
       </div>
