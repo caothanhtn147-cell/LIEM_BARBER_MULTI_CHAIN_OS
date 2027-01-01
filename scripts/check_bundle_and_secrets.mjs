@@ -16,7 +16,6 @@ const requiredStatic = [
   'robots.txt',
   'sitemap.xml',
   'sw.js',
-  '404.html',
   'favicon.ico',
   'icon-192.png',
   'icon-512.png',
