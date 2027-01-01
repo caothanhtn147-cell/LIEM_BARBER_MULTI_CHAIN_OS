@@ -1,0 +1,12 @@
+/book /index.html 200
+/book/* /index.html 200
+/pos /index.html 200
+/pos/* /index.html 200
+/hq /index.html 200
+/hq/* /index.html 200
+/queue /index.html 200
+/queue/* /index.html 200
+/academy /index.html 200
+/academy/* /index.html 200
+/studio /index.html 200
+/studio/* /index.html 200
