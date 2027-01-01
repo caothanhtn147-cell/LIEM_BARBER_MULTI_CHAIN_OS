@@ -9,6 +9,7 @@ import {
   CashShift,
   ChairState,
   CommissionRecord,
+  CustomerProfile,
   FeedbackItem,
   InventoryItem,
   OutboxMutation,
@@ -57,6 +58,7 @@ export class LiemBarberV6DB extends Dexie {
   feedbacks!: Table<FeedbackItem, string>;
   artShowcase!: Table<ArtShowcaseItem, string>;
   appConfig!: Table<AppConfigEntry, string>;
+  customerProfiles!: Table<CustomerProfile, string>;
 
   constructor(dbName: string = 'LiemBarberOS_V6_Titanium') {
     super(dbName);
@@ -101,6 +103,25 @@ export class LiemBarberV6DB extends Dexie {
       feedbacks: 'id, branchId, status, createdAtIso',
       artShowcase: 'id, category',
       appConfig: 'key',
+    });
+    this.version(4).stores({
+      taxpayers: 'id, taxCode',
+      branches: 'id, city, taxpayerId, status',
+      staff: 'id, branchId, role, active',
+      services: 'id, category',
+      chairs: 'id, branchId, [branchId+chairNumber], status',
+      bookings: 'id, &bookingCode, branchId, businessDate, [branchId+businessDate+slotTime], status',
+      tickets: 'id, &receiptCode, branchId, businessDate, status, &idempotencyKey',
+      commissions: 'id, ticketId, branchId, businessDate, staffId',
+      auditEvents: 'id, branchId, createdAtIso',
+      outbox: 'id, &idempotencyKey, status, branchId',
+      shifts: 'id, branchId, businessDate, status',
+      inventory: 'id, branchId, [branchId+serviceId]',
+      announcements: 'id, createdAtIso',
+      feedbacks: 'id, branchId, status, createdAtIso',
+      artShowcase: 'id, category',
+      appConfig: 'key',
+      customerProfiles: 'phone, lastBranchId, updatedAtIso',
     });
   }
 }

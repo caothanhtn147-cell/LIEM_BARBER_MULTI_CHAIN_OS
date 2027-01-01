@@ -84,7 +84,11 @@ export const PosChairTicketPanel: React.FC<PosChairTicketPanelProps> = ({
             {selectedChair.clientName ? ` — ${selectedChair.clientName}` : ''}
           </h2>
           <p className="text-xs text-heritage-parchment font-mono">
-            {selectedChair.clientPhone || (locale === 'vi' ? 'Chưa có khách trên ghế' : 'Available chair')}
+            {selectedChair.clientPhone
+              ? selectedChair.clientPhone
+              : isActive
+                ? (locale === 'vi' ? 'Khách vãng lai · Chưa ghi SĐT' : 'Walk-in · No phone')
+                : (locale === 'vi' ? 'Chưa có khách trên ghế' : 'Available chair')}
           </p>
         </div>
         {isActive && (
@@ -92,7 +96,7 @@ export const PosChairTicketPanel: React.FC<PosChairTicketPanelProps> = ({
             <button
               type="button"
               onClick={() => void onUpdateChair({ isVip: !selectedChair.isVip })}
-              className={`btn-tactile px-2.5 h-8 rounded-lg text-xs font-bold border ${
+              className={`btn-tactile px-3 h-11 rounded-xl text-xs font-bold border ${
                 selectedChair.isVip
                   ? 'bg-heritage-brass text-heritage-ink border-heritage-brass'
                   : 'bg-heritage-ink text-heritage-parchment border-heritage-ivory/15'
@@ -103,7 +107,7 @@ export const PosChairTicketPanel: React.FC<PosChairTicketPanelProps> = ({
             <button
               type="button"
               onClick={() => void onUpdateChair({ isWarranty: !selectedChair.isWarranty })}
-              className={`btn-tactile inline-flex items-center gap-1 px-2.5 h-8 rounded-lg text-xs font-bold border ${
+              className={`btn-tactile inline-flex items-center gap-1 px-3 h-11 rounded-xl text-xs font-bold border ${
                 selectedChair.isWarranty
                   ? 'bg-heritage-sageSoft text-heritage-ivory border-heritage-sage'
                   : 'bg-heritage-ink text-heritage-parchment border-heritage-ivory/15'
@@ -205,11 +209,11 @@ export const PosChairTicketPanel: React.FC<PosChairTicketPanelProps> = ({
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  <label className="text-[11px] text-heritage-parchment shrink-0">{t(locale, 'posAssistantLabel')}:</label>
+                  <label className="text-xs text-heritage-parchment shrink-0">{t(locale, 'posAssistantLabel')}:</label>
                   <select
                     value={item.assistantStaffId ?? ''}
                     onChange={(e) => void onAssistantChange(item.id, e.target.value)}
-                    className="flex-1 h-8 px-2 rounded-lg bg-heritage-leather border border-heritage-ivory/15 text-xs text-heritage-ivory"
+                    className="flex-1 h-11 pl-2.5 pr-8 truncate rounded-xl bg-heritage-leather border border-heritage-ivory/15 text-xs text-heritage-ivory"
                   >
                     <option value="">{t(locale, 'posNoneAssistant')}</option>
                     {branchStylists
@@ -232,7 +236,7 @@ export const PosChairTicketPanel: React.FC<PosChairTicketPanelProps> = ({
                   key={srv.id}
                   type="button"
                   onClick={() => void onAddItem(srv)}
-                  className="btn-tactile inline-flex items-center gap-1 px-2.5 h-8 rounded-lg bg-heritage-ink border border-heritage-ivory/15 text-[11px] text-heritage-ivory hover:border-heritage-brass"
+                  className="btn-tactile inline-flex items-center gap-1 px-3 h-11 rounded-xl bg-heritage-ink border border-heritage-ivory/15 text-xs text-heritage-ivory hover:border-heritage-brass"
                 >
                   <Plus className="w-3 h-3 text-heritage-brass" aria-hidden="true" />
                   <span>{srv.nameVi}</span>
@@ -278,7 +282,7 @@ export const PosChairTicketPanel: React.FC<PosChairTicketPanelProps> = ({
                   key={tip}
                   type="button"
                   onClick={() => void onUpdateChair({ tipAmount: tip })}
-                  className={`btn-tactile h-9 rounded-lg border text-xs font-mono font-semibold num-tabular ${
+                  className={`btn-tactile h-11 rounded-xl border text-xs font-mono font-semibold num-tabular ${
                     selectedChair.tipAmount === tip
                       ? 'bg-heritage-brass text-heritage-ink border-heritage-brass'
                       : 'bg-heritage-ink text-heritage-ivory border-heritage-ivory/15'
@@ -290,8 +294,8 @@ export const PosChairTicketPanel: React.FC<PosChairTicketPanelProps> = ({
             </div>
           </div>
 
-          {/* Chair Total + Actions */}
-          <div className="pt-3 border-t border-heritage-ivory/10 space-y-2.5">
+          {/* Chair Total + Sticky Actions (always reachable without scrolling) */}
+          <div className="sticky bottom-0 -mx-4 px-4 pt-3 pb-1 bg-heritage-leather/98 backdrop-blur-md border-t border-heritage-ivory/10 space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs text-heritage-parchment">{t(locale, 'totalEstimate')}</span>
               <span className="font-mono text-xl font-bold text-heritage-brass num-tabular">
@@ -302,7 +306,7 @@ export const PosChairTicketPanel: React.FC<PosChairTicketPanelProps> = ({
               <button
                 type="button"
                 onClick={() => void onStartChemicalTimer()}
-                className="btn-tactile inline-flex items-center justify-center gap-1.5 h-10 rounded-xl border border-amber-400/40 bg-amber-950/30 text-xs font-bold text-amber-200"
+                className="btn-tactile inline-flex items-center justify-center gap-1.5 h-11 rounded-xl border border-amber-400/40 bg-amber-950/30 text-xs font-bold text-amber-200"
               >
                 <Timer className="w-4 h-4" aria-hidden="true" />
                 <span>{t(locale, 'posChemicalTimer')}</span>
@@ -310,7 +314,7 @@ export const PosChairTicketPanel: React.FC<PosChairTicketPanelProps> = ({
               <button
                 type="button"
                 onClick={() => void onSendToCashier()}
-                className="btn-tactile inline-flex items-center justify-center gap-1.5 h-10 rounded-xl bg-heritage-brass text-heritage-ink text-xs font-bold hover:bg-heritage-brassHover"
+                className="btn-tactile inline-flex items-center justify-center gap-1.5 h-11 rounded-xl bg-heritage-brass text-heritage-ink text-xs font-bold hover:bg-heritage-brassHover"
               >
                 <Send className="w-4 h-4" aria-hidden="true" />
                 <span>{t(locale, 'posSendCashier')}</span>

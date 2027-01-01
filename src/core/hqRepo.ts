@@ -15,6 +15,7 @@ import {
 } from './types';
 import { LiemBarberV6DB, db } from './dbSchema';
 import { canAccessSurface, computeHmacSha256, derivePinHash, timingSafeEqualHex } from './auth';
+import { pushHqOperation } from './cloudSync';
 import { BRANCH_AMENITIES_DEFAULT } from './seedData';
 import { generateUniqueId } from './time';
 
@@ -105,6 +106,18 @@ export async function addBranchTransactional(
     });
   });
 
+  void pushHqOperation('/api/v1/hq/branches', {
+    id: branch.id,
+    code: branch.code,
+    city: branch.city,
+    name: branch.name,
+    shortName: branch.shortName,
+    address: branch.address,
+    phone: branch.phone,
+    chairsCount: branch.chairsCount,
+    targetDailyRevenue: branch.targetDailyRevenue,
+  });
+
   return branch;
 }
 
@@ -157,6 +170,20 @@ export async function addStaffAccountTransactional(
     summary: `Thêm nhân sự ${staff.name} (${staff.role}) — mã PIN đã băm PBKDF2.`,
     createdAtIso: new Date().toISOString(),
   });
+  void pushHqOperation('/api/v1/hq/staff', {
+    id: staff.id,
+    name: staff.name,
+    role: staff.role,
+    titleVi: staff.titleVi,
+    titleEn: staff.titleEn,
+    branchId: staff.branchId,
+    pin: input.pin.trim(),
+    pinSalt: staff.pinSalt,
+    baseSalary: staff.baseSalary,
+    commissionCutPct: staff.commissionCutPct,
+    commissionChemicalPct: staff.commissionChemicalPct,
+    commissionProductPct: staff.commissionProductPct,
+  });
   return staff;
 }
 
@@ -165,7 +192,9 @@ export async function toggleStaffActive(staffId: string, session: AuthSession, t
   if (staffId === session.staffId) throw new Error('CANNOT_DISABLE_SELF');
   const st = await targetDb.staff.get(staffId);
   if (!st) return;
-  await targetDb.staff.update(staffId, { active: !st.active });
+  const nextActive = !st.active;
+  await targetDb.staff.update(staffId, { active: nextActive });
+  void pushHqOperation('/api/v1/hq/staff/toggle', { staffId, active: nextActive });
 }
 
 export async function publishAnnouncement(
@@ -185,6 +214,14 @@ export async function publishAnnouncement(
     createdAtIso: new Date().toISOString(),
   };
   await targetDb.announcements.add(ann);
+  void pushHqOperation('/api/v1/hq/announcements', {
+    id: ann.id,
+    authorName: ann.authorName,
+    title: ann.title,
+    content: ann.content,
+    isImportant: ann.isImportant,
+    createdAtIso: ann.createdAtIso,
+  });
   return ann;
 }
 
@@ -210,6 +247,7 @@ export async function submitFeedbackLocal(
 export async function resolveFeedbackItem(id: string, session: AuthSession, targetDb: LiemBarberV6DB = db): Promise<void> {
   if (!canAccessSurface(session, 'hq')) throw new Error('FORBIDDEN_ROLE');
   await targetDb.feedbacks.update(id, { status: 'resolved' });
+  void pushHqOperation('/api/v1/hq/feedback/resolve', { id });
 }
 
 export async function addArtShowcaseItem(
@@ -220,22 +258,26 @@ export async function addArtShowcaseItem(
   if (!canAccessSurface(session, 'hq')) throw new Error('FORBIDDEN_ROLE');
   const full: ArtShowcaseItem = { ...item, id: generateUniqueId('art') };
   await targetDb.artShowcase.add(full);
+  void pushHqOperation('/api/v1/hq/art', full as unknown as Record<string, unknown>);
   return full;
 }
 
 export async function deleteArtShowcaseItem(id: string, session: AuthSession, targetDb: LiemBarberV6DB = db): Promise<void> {
   if (!canAccessSurface(session, 'hq')) throw new Error('FORBIDDEN_ROLE');
   await targetDb.artShowcase.delete(id);
+  void pushHqOperation('/api/v1/hq/art/delete', { id });
 }
 
 export async function saveModuleSettings(settings: ModuleSettings, session: AuthSession, targetDb: LiemBarberV6DB = db): Promise<void> {
   if (!canAccessSurface(session, 'hq')) throw new Error('FORBIDDEN_ROLE');
   await targetDb.appConfig.put({ key: 'module_settings', valueJson: JSON.stringify(settings) });
+  void pushHqOperation('/api/v1/hq/config', { key: 'module_settings', value: settings });
 }
 
 export async function saveHallOfFame(hof: HallOfFameState, session: AuthSession, targetDb: LiemBarberV6DB = db): Promise<void> {
   if (!canAccessSurface(session, 'hq')) throw new Error('FORBIDDEN_ROLE');
   await targetDb.appConfig.put({ key: 'hall_of_fame', valueJson: JSON.stringify(hof) });
+  void pushHqOperation('/api/v1/hq/config', { key: 'hall_of_fame', value: hof });
 }
 
 export async function exportSignedBackup(passphrase: string, targetDb: LiemBarberV6DB = db): Promise<BackupEnvelopeV6> {

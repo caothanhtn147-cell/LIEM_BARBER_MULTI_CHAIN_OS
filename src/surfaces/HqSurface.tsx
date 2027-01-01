@@ -92,8 +92,40 @@ export const HqSurface: React.FC<HqSurfaceProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-5 py-4">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <aside className="lg:col-span-3 bg-heritage-leather/95 border border-heritage-ivory/10 rounded-2xl p-3 space-y-1">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+        {/* Mobile Horizontal Tab Bar (< lg) */}
+        <div className="lg:hidden space-y-2.5">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <h1 className="font-display text-base font-bold text-heritage-ivory">{t(locale, 'hqTitle')}</h1>
+            <span className="text-xs text-heritage-parchment font-mono">{today} · {openShiftsCount} ca mở</span>
+          </div>
+          <div className="flex gap-1.5 overflow-x-auto pb-1">
+            {navItems.map((tab) => {
+              const active = section === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setSection(tab.id)}
+                  className={`btn-tactile shrink-0 inline-flex items-center gap-1.5 px-3.5 h-11 rounded-xl text-xs font-semibold whitespace-nowrap ${
+                    active ? 'bg-heritage-brass text-heritage-ink' : 'bg-heritage-leather border border-heritage-ivory/12 text-heritage-parchment'
+                  }`}
+                >
+                  {tab.icon}
+                  <span>{tab.label}</span>
+                  {tab.badge ? (
+                    <span className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold ${active ? 'bg-heritage-ink text-heritage-brass' : 'bg-heritage-brass text-heritage-ink'}`}>
+                      {tab.badge}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Desktop Sidebar (lg+) */}
+        <aside className="hidden lg:block lg:col-span-3 bg-heritage-leather/95 border border-heritage-ivory/10 rounded-2xl p-3 space-y-1 sticky top-20">
           <div className="px-3 py-2 border-b border-heritage-ivory/10 mb-2">
             <h1 className="font-display text-base font-bold text-heritage-ivory">{t(locale, 'hqTitle')}</h1>
             <p className="text-xs text-heritage-parchment font-mono">
@@ -126,22 +158,22 @@ export const HqSurface: React.FC<HqSurfaceProps> = ({
         </aside>
 
         <div className="lg:col-span-9 space-y-4 min-w-0">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="bg-heritage-leather/95 border border-heritage-ivory/10 rounded-2xl p-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+            <div className="bg-heritage-leather/95 border border-heritage-ivory/10 rounded-2xl p-3 sm:p-4">
               <p className="text-xs text-heritage-parchment">{t(locale, 'hqTotalRev')}</p>
-              <p className="mt-1 font-mono text-xl font-bold text-heritage-brass num-tabular">{formatVnd(totalTodayRevenue)}</p>
+              <p className="mt-0.5 font-mono text-lg sm:text-xl font-bold text-heritage-brass num-tabular">{formatVnd(totalTodayRevenue)}</p>
             </div>
-            <div className="bg-heritage-leather/95 border border-heritage-ivory/10 rounded-2xl p-4">
+            <div className="bg-heritage-leather/95 border border-heritage-ivory/10 rounded-2xl p-3 sm:p-4">
               <p className="text-xs text-heritage-parchment">{t(locale, 'hqPaidCount')}</p>
-              <p className="mt-1 font-mono text-xl font-bold text-heritage-ivory num-tabular">{todayPaidTickets.length}</p>
+              <p className="mt-0.5 font-mono text-lg sm:text-xl font-bold text-heritage-ivory num-tabular">{todayPaidTickets.length}</p>
             </div>
-            <div className="bg-heritage-leather/95 border border-heritage-ivory/10 rounded-2xl p-4">
+            <div className="bg-heritage-leather/95 border border-heritage-ivory/10 rounded-2xl p-3 sm:p-4">
               <p className="text-xs text-heritage-parchment">{t(locale, 'hqTotalChairs')}</p>
-              <p className="mt-1 font-mono text-xl font-bold text-heritage-sage num-tabular">{chairs.length}</p>
+              <p className="mt-0.5 font-mono text-lg sm:text-xl font-bold text-heritage-sage num-tabular">{chairs.length}</p>
             </div>
-            <div className="bg-heritage-leather/95 border border-heritage-ivory/10 rounded-2xl p-4">
+            <div className="bg-heritage-leather/95 border border-heritage-ivory/10 rounded-2xl p-3 sm:p-4">
               <p className="text-xs text-heritage-parchment">{t(locale, 'hqBookingsToday')}</p>
-              <p className="mt-1 font-mono text-xl font-bold text-heritage-ivory num-tabular">{todayBookingsCount}</p>
+              <p className="mt-0.5 font-mono text-lg sm:text-xl font-bold text-heritage-ivory num-tabular">{todayBookingsCount}</p>
             </div>
           </div>
 

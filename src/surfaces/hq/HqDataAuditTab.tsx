@@ -99,7 +99,7 @@ export const HqDataAuditTab: React.FC<HqDataAuditTabProps> = ({
         </h2>
         <p className="text-xs text-heritage-parchment leading-relaxed">
           {locale === 'vi'
-            ? 'Hiện tại toàn bộ 21 chi nhánh sử dụng chung 01 tài khoản gốc đã xác thực của Chủ chuỗi. Cấu hình tách nhiều MST / nhiều tài khoản ngân hàng sẽ được kích hoạt sau khi Sư Phụ nhập số liệu thực tế.'
+            ? 'Hiện tại toàn bộ 21 chi nhánh sử dụng chung 01 tài khoản gốc đã xác thực của Chủ chuỗi. Cấu hình tách nhiều MST / nhiều tài khoản ngân hàng sẽ được kích hoạt khi Chủ chuỗi cập nhật hồ sơ pháp nhân thực tế.'
             : 'All 21 branches currently route to the single verified primary owner account. Multi-entity QR routing is intentionally deferred until official entity credentials are supplied.'}
         </p>
         {primaryTaxpayer && (

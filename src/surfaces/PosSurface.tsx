@@ -27,7 +27,7 @@ import {
   settlePaymentAtomic,
   submitChairToCashier,
 } from '../core/db';
-import { pullStaffStateFromCloud } from '../core/cloudSync';
+import { pullStaffStateFromCloud, pushShiftOperation } from '../core/cloudSync';
 import { canAccessBranch, canSettleCashier } from '../core/auth';
 import { formatVnd, generateUniqueId, getVnBusinessDate } from '../core/time';
 import { buildReceiptDocument } from '../core/thermalPrint';
@@ -162,6 +162,7 @@ export const PosSurface: React.FC<PosSurfaceProps> = ({
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [printTicketId, setPrintTicketId] = useState<string | null>(null);
   const [syncingPull, setSyncingPull] = useState(false);
+  const [mobileChairSheetOpen, setMobileChairSheetOpen] = useState(false);
 
   const showToast = (msg: string, isErr = false) => {
     setErrorNotice(isErr ? msg : null);
@@ -186,6 +187,7 @@ export const PosSurface: React.FC<PosSurfaceProps> = ({
     try {
       await seatClientOnChair(freeChair.id, bk.preferredStylistId ?? branchStylists[0]?.id ?? session.staffId, bk, null, session);
       setSelectedChairId(freeChair.id);
+      setMobileChairSheetOpen(true);
       tactileAudio.playSuccess();
       showToast(`Đã mời ${bk.customerName} vào Ghế ${freeChair.chairNumber}.`);
       onDataChanged();
@@ -203,6 +205,7 @@ export const PosSurface: React.FC<PosSurfaceProps> = ({
     try {
       await seatClientOnChair(freeChair.id, walkInStylistId || session.staffId, null, { customerName: walkInName.trim() || 'Khách vãng lai', customerPhone: walkInPhone.trim(), service: svc, isWarranty: walkInWarranty }, session);
       setSelectedChairId(freeChair.id);
+      setMobileChairSheetOpen(true);
       setWalkInOpen(false);
       setWalkInName('');
       setWalkInPhone('');
@@ -292,22 +295,22 @@ export const PosSurface: React.FC<PosSurfaceProps> = ({
             aria-label={t(locale, 'posBranchSelect')}
             value={activeBranch?.id ?? ''}
             onChange={(e) => { setActiveBranchId(e.target.value); setSelectedChairId(''); }}
-            className="h-10 px-3 rounded-xl bg-heritage-ink border border-heritage-brass/30 text-sm text-heritage-ivory font-medium"
+            className="h-11 pl-3 pr-9 truncate max-w-full rounded-xl bg-heritage-ink border border-heritage-brass/30 text-sm text-heritage-ivory font-medium"
           >
             {allowedBranches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.shortName}</option>)}
           </select>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => void handleManualPull()} disabled={syncingPull} className="btn-tactile inline-flex items-center gap-1.5 px-3 h-10 rounded-xl border border-heritage-ivory/15 bg-heritage-ink text-xs font-semibold text-heritage-ivory hover:border-heritage-brass">
+          <button type="button" onClick={() => void handleManualPull()} disabled={syncingPull} className="btn-tactile inline-flex items-center gap-1.5 px-3.5 h-11 rounded-xl border border-heritage-ivory/15 bg-heritage-ink text-xs font-semibold text-heritage-ivory hover:border-heritage-brass">
             <RefreshCw className={`w-3.5 h-3.5 ${syncingPull ? 'animate-spin' : ''}`} aria-hidden="true" />
             <span>{locale === 'vi' ? 'Đồng bộ D1' : 'Sync D1'}</span>
           </button>
-          <button type="button" onClick={onOpenFeedback} className="btn-tactile inline-flex items-center gap-1.5 px-3 h-10 rounded-xl border border-heritage-ivory/15 bg-heritage-ink text-xs font-semibold text-heritage-parchment hover:text-heritage-ivory">
+          <button type="button" onClick={onOpenFeedback} className="btn-tactile inline-flex items-center gap-1.5 px-3.5 h-11 rounded-xl border border-heritage-ivory/15 bg-heritage-ink text-xs font-semibold text-heritage-parchment hover:text-heritage-ivory">
             <MessageSquarePlus className="w-3.5 h-3.5 text-heritage-brass" aria-hidden="true" />
             <span>{locale === 'vi' ? 'Góp ý' : 'Feedback'}</span>
           </button>
-          <button type="button" onClick={() => setWalkInOpen(true)} className="btn-tactile inline-flex items-center gap-1.5 px-3.5 h-10 rounded-xl bg-heritage-brass text-heritage-ink text-xs font-bold hover:bg-heritage-brassHover">
+          <button type="button" onClick={() => setWalkInOpen(true)} className="btn-tactile inline-flex items-center gap-1.5 px-4 h-11 rounded-xl bg-heritage-brass text-heritage-ink text-xs font-bold hover:bg-heritage-brassHover">
             <UserPlus className="w-4 h-4" aria-hidden="true" />
             <span>{t(locale, 'posAddWalkIn')}</span>
           </button>
@@ -329,11 +332,14 @@ export const PosSurface: React.FC<PosSurfaceProps> = ({
             selectedChairId={selectedChair?.id ?? ''}
             waitingBookings={waitingBookings}
             staff={staff}
-            onSelectChair={setSelectedChairId}
+            onSelectChair={(id) => {
+              setSelectedChairId(id);
+              setMobileChairSheetOpen(true);
+            }}
             onSeatBooking={(bk) => void handleSeatBooking(bk)}
           />
         </div>
-        <div className="lg:col-span-4">
+        <div className="hidden lg:block lg:col-span-4">
           <PosChairTicketPanel
             locale={locale}
             selectedChair={selectedChair}
@@ -361,6 +367,7 @@ export const PosSurface: React.FC<PosSurfaceProps> = ({
               try {
                 const tk = await submitChairToCashier(selectedChair.id, session);
                 setBillFilter('pending');
+                setMobileChairSheetOpen(false);
                 tactileAudio.playSuccess();
                 showToast(`Đã chốt ${tk.receiptCode} sang Thu Ngân.`);
                 onDataChanged();
@@ -395,13 +402,16 @@ export const PosSurface: React.FC<PosSurfaceProps> = ({
               if (!activeBranch) return;
               try {
                 await openCashShiftAtomic(activeBranch.id, cash, session);
+                void pushShiftOperation({ action: 'open', branchId: activeBranch.id, openingCashVnd: cash });
                 showToast(`Đã mở ca két tiền đầu ca ${formatVnd(cash)}.`);
                 onDataChanged();
               } catch (e) { showToast(e instanceof Error ? e.message : 'Không thể mở ca.', true); }
             }}
             onCloseShift={async (shiftId, counted, note) => {
+              if (!activeBranch) return;
               try {
                 const closed = await closeCashShiftAtomic(shiftId, counted, note, session);
+                void pushShiftOperation({ action: 'close', branchId: activeBranch.id, shiftId, countedCashVnd: counted, note });
                 showToast(`Đã chốt ca két tiền (Chênh lệch: ${formatVnd(closed.varianceVnd ?? 0)}).`);
                 onDataChanged();
               } catch (e) { showToast(e instanceof Error ? e.message : 'Không thể chốt ca.', true); }
@@ -415,6 +425,57 @@ export const PosSurface: React.FC<PosSurfaceProps> = ({
             }}
           />
         </div>
+      </div>
+
+      {/* Mobile Chair Ticket Bottom Sheet (< lg: instant access without scrolling 900px) */}
+      <div className="lg:hidden">
+        <PortalModal
+          open={mobileChairSheetOpen && Boolean(selectedChair)}
+          title={selectedChair ? `Ghế #${selectedChair.chairNumber}${selectedChair.clientName ? ` — ${selectedChair.clientName}` : ''}` : 'Chi tiết ghế'}
+          onClose={() => setMobileChairSheetOpen(false)}
+          maxWidthClass="max-w-lg"
+        >
+          <PosChairTicketPanel
+            locale={locale}
+            selectedChair={selectedChair}
+            services={services}
+            branchStylists={branchStylists}
+            allowCustomPricing={modules.allowCustomPricing}
+            onUpdateChair={updateSelectedChair}
+            onAddItem={handleAddItem}
+            onAddCustomItem={handleAddCustomItem}
+            onRemoveItem={async (id) => {
+              if (!selectedChair || selectedChair.items.length <= 1) return;
+              await updateSelectedChair({ items: selectedChair.items.filter((i) => i.id !== id) });
+            }}
+            onAssistantChange={async (itemId, assistantId) => {
+              if (!selectedChair) return;
+              await updateSelectedChair({ items: selectedChair.items.map((it) => it.id === itemId ? { ...it, assistantStaffId: assistantId || null } : it) });
+            }}
+            onStartChemicalTimer={async () => {
+              if (!selectedChair) return;
+              await updateSelectedChair({ status: 'chemical_processing', chemicalEndsAtIso: new Date(Date.now() + 40 * 60_000).toISOString() });
+              showToast(`Ghế ${selectedChair.chairNumber} chuyển trạng thái ủ thuốc 40 phút.`);
+            }}
+            onSendToCashier={async () => {
+              if (!selectedChair) return;
+              try {
+                const tk = await submitChairToCashier(selectedChair.id, session);
+                setBillFilter('pending');
+                setMobileChairSheetOpen(false);
+                tactileAudio.playSuccess();
+                showToast(`Đã chốt ${tk.receiptCode} sang Thu Ngân.`);
+                onDataChanged();
+              } catch (err) {
+                showToast(err instanceof Error ? err.message : 'Lỗi chốt ghế.', true);
+              }
+            }}
+            onOpenWalkIn={() => {
+              setMobileChairSheetOpen(false);
+              setWalkInOpen(true);
+            }}
+          />
+        </PortalModal>
       </div>
 
       {/* Walk-In Modal */}

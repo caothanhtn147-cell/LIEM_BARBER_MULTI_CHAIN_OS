@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, KeyRound, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Delete, Eye, EyeOff, KeyRound, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { AuthSession, Locale, StaffAccount } from '../core/types';
 import { createSignedSession, verifyStaffPin } from '../core/auth';
 import { authenticateStaffCloud } from '../core/cloudSync';
@@ -16,6 +16,8 @@ interface StaffAuthGateProps {
   onAuthenticated: (session: AuthSession) => void;
 }
 
+const NUMPAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', 'DEL'] as const;
+
 export const StaffAuthGate: React.FC<StaffAuthGateProps> = ({
   locale,
   staffList,
@@ -30,6 +32,19 @@ export const StaffAuthGate: React.FC<StaffAuthGateProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const handleNumpad = (key: (typeof NUMPAD_KEYS)[number]) => {
+    setError(null);
+    if (key === 'C') {
+      setPin('');
+      return;
+    }
+    if (key === 'DEL') {
+      setPin((p) => p.slice(0, -1));
+      return;
+    }
+    setPin((p) => (p.length < 8 ? `${p}${key}` : p));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -41,7 +56,6 @@ export const StaffAuthGate: React.FC<StaffAuthGateProps> = ({
 
     setSubmitting(true);
     try {
-      // Load full credential record on-demand only for the selected account; never held in React props/state
       const account = await db.staff.get(listed.id);
       if (!account || !account.active) {
         setError(t(locale, 'authInvalid'));
@@ -52,7 +66,6 @@ export const StaffAuthGate: React.FC<StaffAuthGateProps> = ({
         setError(t(locale, 'authInvalid'));
         return;
       }
-      // Verify live Cloud account status BEFORE creating local session; block immediately if Cloud revoked/locked (401/403/429)
       const cloudRes = await authenticateStaffCloud(account.id, pin.trim());
       if (cloudRes.status === 'rejected') {
         setError(t(locale, 'authInvalid'));
@@ -68,8 +81,8 @@ export const StaffAuthGate: React.FC<StaffAuthGateProps> = ({
   };
 
   return (
-    <section className="mx-auto max-w-md py-8 px-4">
-      <div className="bg-heritage-leather border border-heritage-brass/25 rounded-2xl p-6">
+    <section className="mx-auto max-w-md py-6 px-4">
+      <div className="bg-heritage-leather/95 border border-heritage-brass/25 rounded-2xl p-5 sm:p-6">
         <div className="flex items-center gap-3 mb-4">
           <div className="w-11 h-11 rounded-xl bg-heritage-walnut border border-heritage-brass/30 flex items-center justify-center text-heritage-brass shrink-0">
             <ShieldCheck className="w-5 h-5" aria-hidden="true" />
@@ -82,7 +95,7 @@ export const StaffAuthGate: React.FC<StaffAuthGateProps> = ({
           </div>
         </div>
 
-        <p className="text-sm text-heritage-parchment mb-5">{t(locale, 'authSub')}</p>
+        <p className="text-sm text-heritage-parchment mb-4">{t(locale, 'authSub')}</p>
 
         {forbiddenMessage && (
           <div
@@ -103,7 +116,7 @@ export const StaffAuthGate: React.FC<StaffAuthGateProps> = ({
               id="auth-staff-select"
               value={selectedStaffId}
               onChange={(e) => setSelectedStaffId(e.target.value)}
-              className="w-full h-12 px-3.5 rounded-xl bg-heritage-ink border border-heritage-ivory/15 text-heritage-ivory text-base"
+              className="w-full h-12 pl-3.5 pr-9 truncate rounded-xl bg-heritage-ink border border-heritage-ivory/15 text-heritage-ivory text-sm sm:text-base"
             >
               {activeStaff.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -140,6 +153,23 @@ export const StaffAuthGate: React.FC<StaffAuthGateProps> = ({
                 {showPin ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
               </button>
             </div>
+            <p className="mt-1 text-xs text-heritage-parchment">
+              {locale === 'vi' ? 'Gõ 4–8 chữ số hoặc chạm bàn phím số nhanh bên dưới (khóa 30s sau 5 lần sai).' : 'Enter 4–8 digits or tap quick numpad below (30s lockout after 5 fails).'}
+            </p>
+          </div>
+
+          {/* Touch-Friendly Shop Numpad */}
+          <div className="grid grid-cols-3 gap-2">
+            {NUMPAD_KEYS.map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => handleNumpad(k)}
+                className="btn-tactile h-11 rounded-xl bg-heritage-ink border border-heritage-ivory/12 text-heritage-ivory font-mono text-sm font-bold inline-flex items-center justify-center hover:border-heritage-brass/60"
+              >
+                {k === 'DEL' ? <Delete className="w-4 h-4" aria-hidden="true" /> : k}
+              </button>
+            ))}
           </div>
 
           {error && (

@@ -53,6 +53,14 @@ export async function handleHqRoutes(
            ON CONFLICT(id) DO UPDATE SET name = excluded.name, short_name = excluded.short_name, address = excluded.address, phone = excluded.phone, chairs_count = excluded.chairs_count
            WHERE branches.org_id = excluded.org_id`
         ).bind(id, claims.org_id, code, city, cityName, name, shortName, address, phone, mapUrl, chairsCount, Math.max(0, Math.floor(Number(body.targetDailyRevenue || 20_000_000)))),
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO inventory_stock (id, org_id, branch_id, service_id, sku_name, qty_on_hand, low_stock_threshold, updated_at)
+           VALUES (?, ?, ?, 'ret_pomade_suavecito', 'Pomade Suavecito Firme Hold', 18, 5, datetime('now'))`
+        ).bind(`${id}_pomade`, claims.org_id, id),
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO inventory_stock (id, org_id, branch_id, service_id, sku_name, qty_on_hand, low_stock_threshold, updated_at)
+           VALUES (?, ?, ?, 'ret_tonic_clubman', 'Tonic Pinaud Clubman', 15, 5, datetime('now'))`
+        ).bind(`${id}_tonic`, claims.org_id, id),
       ];
       for (let n = 1; n <= chairsCount; n += 1) {
         stmts.push(
@@ -85,7 +93,7 @@ export async function handleHqRoutes(
       if (existingStaff && existingStaff.org_id !== claims.org_id) {
         return jsonResponse({ ok: false, error: 'FORBIDDEN_CROSS_ORG' }, 403, allowedOrigin);
       }
-      const pinSalt = `lb_s_${id}_v7`;
+      const pinSalt = typeof body.pinSalt === 'string' && body.pinSalt.length >= 8 ? body.pinSalt : `lb_s_${id}_v7`;
       const pinHash = await derivePinHash(pin, pinSalt);
       const staffUpsert = await env.DB.prepare(
         `INSERT INTO staff_accounts (id, org_id, branch_id, full_name, title_vi, title_en, role, pin_salt, pin_hash, base_salary, commission_cut_pct, commission_chemical_pct, commission_product_pct, active)
@@ -115,18 +123,87 @@ export async function handleHqRoutes(
       return jsonResponse({ ok: true, id }, 201, allowedOrigin);
     }
 
+    if (url.pathname === '/api/v1/hq/staff/toggle') {
+      const staffId = String(body.staffId || '').trim();
+      if (!staffId || staffId === claims.sub) {
+        return jsonResponse({ ok: false, error: 'CANNOT_DISABLE_SELF' }, 400, allowedOrigin);
+      }
+      const nextActive = body.active ? 1 : 0;
+      const upd = await env.DB.prepare(
+        'UPDATE staff_accounts SET active = ? WHERE id = ? AND org_id = ?'
+      )
+        .bind(nextActive, staffId, claims.org_id)
+        .run();
+      if (Number(upd.meta?.changes ?? 0) !== 1) {
+        return jsonResponse({ ok: false, error: 'STAFF_NOT_FOUND' }, 404, allowedOrigin);
+      }
+      return jsonResponse({ ok: true, staffId, active: nextActive === 1 }, 200, allowedOrigin);
+    }
+
     if (url.pathname === '/api/v1/hq/announcements') {
       const title = String(body.title || '').trim().slice(0, 120);
       const content = String(body.content || '').trim().slice(0, 600);
       if (!title || !content) return jsonResponse({ ok: false, error: 'MISSING_ANNOUNCEMENT' }, 400, allowedOrigin);
-      const id = randomId('ann');
+      const id = typeof body.id === 'string' && /^[a-z0-9_]{3,40}$/.test(body.id) ? body.id : randomId('ann');
       await env.DB.prepare(
-        `INSERT INTO announcements (id, org_id, author_name, title, content, is_important, created_at_iso)
+        `INSERT OR REPLACE INTO announcements (id, org_id, author_name, title, content, is_important, created_at_iso)
          VALUES (?, ?, ?, ?, ?, ?, ?)`
       )
-        .bind(id, claims.org_id, String(body.authorName || 'Chủ Chuỗi LIEM'), title, content, body.isImportant ? 1 : 0, nowIso)
+        .bind(id, claims.org_id, String(body.authorName || 'Chủ Chuỗi LIEM'), title, content, body.isImportant ? 1 : 0, String(body.createdAtIso || nowIso))
         .run();
       return jsonResponse({ ok: true, id }, 201, allowedOrigin);
+    }
+
+    if (url.pathname === '/api/v1/hq/feedback/resolve') {
+      const id = String(body.id || '').trim();
+      if (!id) return jsonResponse({ ok: false, error: 'INVALID_ID' }, 400, allowedOrigin);
+      const upd = await env.DB.prepare(
+        "UPDATE feedbacks SET status = 'resolved' WHERE id = ? AND org_id = ?"
+      )
+        .bind(id, claims.org_id)
+        .run();
+      return jsonResponse({ ok: true, id, updated: Number(upd.meta?.changes ?? 0) }, 200, allowedOrigin);
+    }
+
+    if (url.pathname === '/api/v1/hq/art') {
+      const title = String(body.title || '').trim().slice(0, 120);
+      const imageUrl = String(body.imageUrl || '').trim();
+      if (!title || !imageUrl.startsWith('/media/')) {
+        return jsonResponse({ ok: false, error: 'INVALID_ART_PAYLOAD' }, 400, allowedOrigin);
+      }
+      const id = typeof body.id === 'string' && /^[a-z0-9_]{3,40}$/.test(body.id) ? body.id : randomId('art');
+      const category = body.category === 'branch' || body.category === 'memory' ? body.category : 'haircut';
+      await env.DB.prepare(
+        `INSERT INTO art_showcase (id, org_id, title, category, author, date_label, image_url, description, service_id, created_at_iso, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+         ON CONFLICT(id) DO UPDATE SET title = excluded.title, author = excluded.author, image_url = excluded.image_url, deleted_at = NULL
+         WHERE art_showcase.org_id = excluded.org_id`
+      )
+        .bind(
+          id,
+          claims.org_id,
+          title,
+          category,
+          String(body.author || 'LIEM Barber').slice(0, 80),
+          String(body.dateLabel || 'NEW LOOK').slice(0, 30),
+          imageUrl,
+          String(body.description || '').slice(0, 300),
+          body.serviceId ? String(body.serviceId) : null,
+          nowIso
+        )
+        .run();
+      return jsonResponse({ ok: true, id }, 201, allowedOrigin);
+    }
+
+    if (url.pathname === '/api/v1/hq/art/delete') {
+      const id = String(body.id || '').trim();
+      if (!id) return jsonResponse({ ok: false, error: 'INVALID_ID' }, 400, allowedOrigin);
+      await env.DB.prepare(
+        'UPDATE art_showcase SET deleted_at = ? WHERE id = ? AND org_id = ?'
+      )
+        .bind(nowIso, id, claims.org_id)
+        .run();
+      return jsonResponse({ ok: true, id, deletedAt: nowIso }, 200, allowedOrigin);
     }
 
     if (url.pathname === '/api/v1/hq/config') {

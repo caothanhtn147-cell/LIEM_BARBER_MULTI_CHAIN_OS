@@ -159,7 +159,7 @@ export async function handleStaffRoutes(
     const vn = getVnNowParts();
     const scopeAll = isHq && requestedBranch === 'all';
 
-    const [bookings, tickets, shifts, inventory, announcements, feedbacks] = await Promise.all([
+    const [bookings, tickets, shifts, inventory, announcements, feedbacks, branches, staffRows, chairs, artRows, configRows, customerProfiles] = await Promise.all([
       scopeAll
         ? env.DB.prepare('SELECT * FROM appointments WHERE org_id = ? AND business_date >= ? ORDER BY created_at_iso DESC LIMIT 200')
             .bind(claims.org_id, vn.date)
@@ -186,6 +186,30 @@ export async function handleStaffRoutes(
       isHq
         ? env.DB.prepare('SELECT * FROM feedbacks WHERE org_id = ? ORDER BY created_at_iso DESC LIMIT 50').bind(claims.org_id).all()
         : Promise.resolve({ results: [], success: true }),
+      env.DB.prepare(
+        'SELECT id, code, city, city_name, name, short_name, address, phone, google_map_url, chairs_count, target_daily_revenue, opening_hours, status, taxpayer_id FROM branches WHERE org_id = ? ORDER BY rowid'
+      ).bind(claims.org_id).all(),
+      scopeAll
+        ? env.DB.prepare(
+            'SELECT id, branch_id, full_name, title_vi, title_en, role, base_salary, commission_cut_pct, commission_chemical_pct, commission_product_pct, active FROM staff_accounts WHERE org_id = ?'
+          ).bind(claims.org_id).all()
+        : env.DB.prepare(
+            "SELECT id, branch_id, full_name, title_vi, title_en, role, base_salary, commission_cut_pct, commission_chemical_pct, commission_product_pct, active FROM staff_accounts WHERE org_id = ? AND (branch_id = ? OR branch_id = 'all')"
+          ).bind(claims.org_id, requestedBranch).all(),
+      scopeAll
+        ? env.DB.prepare('SELECT * FROM pos_chairs WHERE org_id = ? ORDER BY branch_id, chair_number').bind(claims.org_id).all()
+        : env.DB.prepare('SELECT * FROM pos_chairs WHERE org_id = ? AND branch_id = ? ORDER BY chair_number')
+            .bind(claims.org_id, requestedBranch)
+            .all(),
+      env.DB.prepare('SELECT * FROM art_showcase WHERE org_id = ? ORDER BY created_at_iso DESC').bind(claims.org_id).all(),
+      env.DB.prepare("SELECT key, value_json FROM app_config WHERE org_id = ? AND key IN ('module_settings', 'hall_of_fame')").bind(claims.org_id).all(),
+      scopeAll
+        ? env.DB.prepare('SELECT phone, full_name, last_branch_id, crm_note, last_before_photo_url, last_after_photo_url, visits_count, total_spent_vnd, updated_at_iso FROM customer_profiles WHERE org_id = ? ORDER BY updated_at_iso DESC LIMIT 200')
+            .bind(claims.org_id)
+            .all()
+        : env.DB.prepare('SELECT phone, full_name, last_branch_id, crm_note, last_before_photo_url, last_after_photo_url, visits_count, total_spent_vnd, updated_at_iso FROM customer_profiles WHERE org_id = ? AND (last_branch_id = ? OR last_branch_id IS NULL) ORDER BY updated_at_iso DESC LIMIT 120')
+            .bind(claims.org_id, requestedBranch)
+            .all(),
     ]);
 
     return jsonResponse(
@@ -198,6 +222,13 @@ export async function handleStaffRoutes(
         inventory: inventory.results,
         announcements: announcements.results,
         feedbacks: feedbacks.results,
+        branches: branches.results,
+        staff: staffRows.results,
+        chairs: chairs.results,
+        artShowcase: artRows.results.filter((a) => !a.deleted_at),
+        deletedArtIds: artRows.results.filter((a) => Boolean(a.deleted_at)).map((a) => String(a.id)),
+        config: configRows.results,
+        customerProfiles: customerProfiles.results,
       },
       200,
       allowedOrigin
@@ -262,15 +293,20 @@ export async function handleStaffRoutes(
             continue;
           }
 
-          // Single atomic transaction batch: ticket upsert + payment ledger + idempotent exact-delta inventory deduction
+          const crmNote = String(p.crmNote || '').trim().slice(0, 400);
+          const beforePhotoUrl = typeof p.beforePhotoUrl === 'string' && p.beforePhotoUrl.startsWith('data:image/') && p.beforePhotoUrl.length < 180_000 ? p.beforePhotoUrl : null;
+          const afterPhotoUrl = typeof p.afterPhotoUrl === 'string' && p.afterPhotoUrl.startsWith('data:image/') && p.afterPhotoUrl.length < 180_000 ? p.afterPhotoUrl : null;
+
+          // Single atomic transaction batch: ticket upsert + payment ledger + idempotent exact-delta inventory & CRM profile update
           const ticketUpsertStmt = env.DB.prepare(
             `INSERT INTO pos_tickets (
               id, org_id, branch_id, taxpayer_id, receipt_code, business_date, chair_number,
               booking_id, primary_stylist_id, customer_name, customer_phone, items_json,
               subtotal_vnd, discount_vnd, voucher_code, tip_vnd, total_vnd, status,
               payment_method, cash_part_vnd, transfer_part_vnd, card_part_vnd, idempotency_key,
-              einvoice_status, reprint_count, revision, created_at_iso, paid_at_iso, paid_by_staff_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              einvoice_status, reprint_count, revision, created_at_iso, paid_at_iso, paid_by_staff_id,
+              crm_note, before_photo_url, after_photo_url
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               items_json = excluded.items_json,
               subtotal_vnd = excluded.subtotal_vnd,
@@ -285,6 +321,9 @@ export async function handleStaffRoutes(
               paid_at_iso = excluded.paid_at_iso,
               paid_by_staff_id = excluded.paid_by_staff_id,
               reprint_count = excluded.reprint_count,
+              crm_note = CASE WHEN excluded.crm_note != '' THEN excluded.crm_note ELSE pos_tickets.crm_note END,
+              before_photo_url = COALESCE(excluded.before_photo_url, pos_tickets.before_photo_url),
+              after_photo_url = COALESCE(excluded.after_photo_url, pos_tickets.after_photo_url),
               revision = excluded.revision
             WHERE excluded.revision >= pos_tickets.revision
               AND pos_tickets.org_id = excluded.org_id
@@ -319,10 +358,14 @@ export async function handleStaffRoutes(
             Number(p.revision || 1),
             String(p.createdAtIso || new Date().toISOString()),
             status === 'paid' ? String(p.paidAtIso || new Date().toISOString()) : null,
-            status === 'paid' ? String(p.paidByStaffId || claims.sub) : null
+            status === 'paid' ? String(p.paidByStaffId || claims.sub) : null,
+            crmNote,
+            beforePhotoUrl,
+            afterPhotoUrl
           );
 
           const batchStmts = [ticketUpsertStmt];
+          const cleanPhone = String(p.customerPhone || '').replace(/[\s.-]/g, '');
           if (status === 'paid') {
             const payLedgerId = randomId('pay');
             batchStmts.push(
@@ -342,6 +385,40 @@ export async function handleStaffRoutes(
                 claims.sub
               )
             );
+            // Idempotently update customer CRM & Loyalty ONLY when this transaction inserted a fresh payment_ledger row
+            if (/^0\d{8,10}$/.test(cleanPhone)) {
+              const nowIso = new Date().toISOString();
+              batchStmts.push(
+                env.DB.prepare(
+                  `INSERT INTO customer_profiles (
+                    org_id, phone, full_name, last_branch_id, crm_note, last_before_photo_url, last_after_photo_url, visits_count, total_spent_vnd, updated_at_iso
+                  ) SELECT ?, ?, ?, ?, ?, ?, ?, 1, ?, ?
+                    WHERE EXISTS (SELECT 1 FROM payment_ledger WHERE id = ? AND org_id = ? AND branch_id = ?)
+                  ON CONFLICT(org_id, phone) DO UPDATE SET
+                    full_name = CASE WHEN excluded.full_name != '' THEN excluded.full_name ELSE customer_profiles.full_name END,
+                    last_branch_id = excluded.last_branch_id,
+                    crm_note = CASE WHEN excluded.crm_note != '' THEN excluded.crm_note ELSE customer_profiles.crm_note END,
+                    last_before_photo_url = COALESCE(excluded.last_before_photo_url, customer_profiles.last_before_photo_url),
+                    last_after_photo_url = COALESCE(excluded.last_after_photo_url, customer_profiles.last_after_photo_url),
+                    visits_count = customer_profiles.visits_count + 1,
+                    total_spent_vnd = customer_profiles.total_spent_vnd + excluded.total_spent_vnd,
+                    updated_at_iso = excluded.updated_at_iso`
+                ).bind(
+                  claims.org_id,
+                  cleanPhone,
+                  String(p.customerName || ''),
+                  payloadBranchId,
+                  crmNote,
+                  beforePhotoUrl,
+                  afterPhotoUrl,
+                  total,
+                  nowIso,
+                  payLedgerId,
+                  claims.org_id,
+                  payloadBranchId
+                )
+              );
+            }
             // Deduct retail SKU inventory ONLY when THIS transaction's fresh payLedgerId was inserted
             const items = Array.isArray(p.items) ? (p.items as Array<{ category?: string; serviceId?: string; qty?: number }>) : [];
             for (let idx = 0; idx < items.length; idx += 1) {
@@ -420,6 +497,57 @@ export async function handleStaffRoutes(
           if (Number(refUpd?.meta?.changes ?? 0) === 1) {
             syncedIds.push(m.id);
           }
+        } else if (m.endpoint === '/api/v1/pos/chairs') {
+          const p = m.payload;
+          const chairId = String(p.id || '').trim();
+          const chairBranchId = String(p.branchId || '').trim();
+          const chairNum = Number(p.chairNumber || 0);
+          const chairStatus = String(p.status || 'available');
+          if (!chairId || chairBranchId !== envelopeBranchId || !Number.isInteger(chairNum) || chairNum < 1) continue;
+          if (chairStatus !== 'available' && chairStatus !== 'serving' && chairStatus !== 'chemical_processing') continue;
+          await env.DB.prepare(
+            `INSERT INTO pos_chairs (id, org_id, branch_id, chair_number, status, stylist_id, client_name, started_at_iso, chemical_ends_at_iso)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET
+               status = excluded.status,
+               stylist_id = excluded.stylist_id,
+               client_name = excluded.client_name,
+               started_at_iso = excluded.started_at_iso,
+               chemical_ends_at_iso = excluded.chemical_ends_at_iso
+             WHERE pos_chairs.org_id = excluded.org_id AND pos_chairs.branch_id = excluded.branch_id`
+          )
+            .bind(
+              chairId,
+              claims.org_id,
+              envelopeBranchId,
+              chairNum,
+              chairStatus,
+              p.stylistId ? String(p.stylistId) : null,
+              p.clientName ? String(p.clientName).slice(0, 80) : null,
+              p.startedAtIso ? String(p.startedAtIso) : null,
+              p.chemicalEndsAtIso ? String(p.chemicalEndsAtIso) : null
+            )
+            .run();
+          syncedIds.push(m.id);
+        } else if (m.endpoint === '/api/v1/pos/inventory') {
+          if (!CASHIER_ROLES.has(claims.app_role)) continue;
+          const p = m.payload;
+          const serviceId = String(p.serviceId || '').trim();
+          const deltaQty = Number(p.deltaQty ?? 0);
+          if (!serviceId || !Number.isInteger(deltaQty) || deltaQty === 0) continue;
+          const ledgerId = `invadj_${String(m.idempotencyKey).slice(0, 32)}`;
+          await runAtomicBatch(env.DB, [
+            env.DB.prepare(
+              `INSERT OR IGNORE INTO inventory_ledger (id, org_id, branch_id, service_id, delta_qty, reason, ref_ticket_id, actor_staff_id)
+               VALUES (?, ?, ?, ?, ?, 'manual_restock', NULL, ?)`
+            ).bind(ledgerId, claims.org_id, envelopeBranchId, serviceId, deltaQty, claims.sub),
+            env.DB.prepare(
+              `UPDATE inventory_stock
+               SET qty_on_hand = MAX(0, qty_on_hand + ?), updated_at = datetime('now')
+               WHERE org_id = ? AND branch_id = ? AND service_id = ? AND changes() = 1`
+            ).bind(deltaQty, claims.org_id, envelopeBranchId, serviceId),
+          ]);
+          syncedIds.push(m.id);
         }
       }
 

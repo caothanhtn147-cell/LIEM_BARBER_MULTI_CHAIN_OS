@@ -35,14 +35,9 @@ export const ExploreHeritageTab: React.FC<ExploreHeritageTabProps> = ({
       {modules.enableHallOfFame && (
         <section className="space-y-3">
           <div className="flex flex-wrap items-end justify-between gap-2">
-            <div>
-              <p className="text-xs font-mono uppercase tracking-wider text-heritage-brass">
-                {locale === 'vi' ? 'Bảng Vàng Vinh Danh' : 'Hall Of Fame'} · {hallOfFame.period}
-              </p>
-              <h2 className="font-display text-xl sm:text-2xl font-bold text-heritage-ivory">
-                {locale === 'vi' ? 'Gương Mặt & Chi Nhánh Tiêu Biểu' : 'Featured Craftsmen & Flagship Branch'}
-              </h2>
-            </div>
+            <h2 className="font-display text-xl sm:text-2xl font-bold text-heritage-ivory">
+              {locale === 'vi' ? 'Bảng Vàng Vinh Danh' : 'Hall Of Fame'} · <span className="text-heritage-brass">{hallOfFame.period}</span>
+            </h2>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
@@ -130,7 +125,7 @@ export const ExploreHeritageTab: React.FC<ExploreHeritageTabProps> = ({
                       src={item.imageUrl}
                       alt={item.title}
                       loading="lazy"
-                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                      className="w-full h-full object-cover object-top group-hover:scale-[1.03] transition-transform duration-300"
                     />
                     <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-heritage-ink/85 border border-heritage-brass/40 text-[10px] font-mono font-bold text-heritage-brass">
                       {item.dateLabel}

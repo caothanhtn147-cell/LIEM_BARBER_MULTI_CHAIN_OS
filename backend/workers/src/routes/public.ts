@@ -3,6 +3,48 @@ import { getVnNowParts, jsonResponse, randomId } from '../http';
 
 const DAILY_VOUCHER_CODE = 'LIEM20K';
 const DAILY_VOUCHER_VALUE = 20_000;
+const LOOKUP_MAX_ATTEMPTS = 12;
+const LOOKUP_WINDOW_MS = 60_000;
+
+function randomCodeSuffix(len = 4): string {
+  const bytes = new Uint8Array(len);
+  crypto.getRandomValues(bytes);
+  const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  let out = '';
+  for (let i = 0; i < len; i += 1) {
+    out += alphabet[bytes[i] % alphabet.length];
+  }
+  return out;
+}
+
+function computeVipTier(visits: number, spentVnd: number): { tier: string; nextVisits: number } {
+  if (visits >= 10 || spentVnd >= 2_500_000) return { tier: 'CHICANO VIP', nextVisits: 0 };
+  if (visits >= 5 || spentVnd >= 1_000_000) return { tier: 'GOLD BROTHER', nextVisits: Math.max(0, 10 - visits) };
+  if (visits >= 2 || spentVnd >= 300_000) return { tier: 'SILVER MEMBER', nextVisits: Math.max(0, 5 - visits) };
+  return { tier: 'NEW GUEST', nextVisits: Math.max(0, 2 - visits) };
+}
+
+async function checkPublicRateLimit(db: NonNullable<WorkerEnv['DB']>, rateKey: string): Promise<boolean> {
+  const nowMs = Date.now();
+  const nextWindow = nowMs + LOOKUP_WINDOW_MS;
+  try {
+    const row = await db
+      .prepare(
+        `INSERT INTO public_rate_limits (rate_key, attempts, window_until_ms, updated_at)
+         VALUES (?, 1, ?, datetime('now'))
+         ON CONFLICT(rate_key) DO UPDATE SET
+           attempts = CASE WHEN public_rate_limits.window_until_ms <= ? THEN 1 ELSE public_rate_limits.attempts + 1 END,
+           window_until_ms = CASE WHEN public_rate_limits.window_until_ms <= ? THEN ? ELSE public_rate_limits.window_until_ms END,
+           updated_at = datetime('now')
+         RETURNING attempts`
+      )
+      .bind(rateKey, nextWindow, nowMs, nowMs, nextWindow)
+      .first<{ attempts: number }>();
+    return Number(row?.attempts ?? 1) <= LOOKUP_MAX_ATTEMPTS;
+  } catch {
+    return true;
+  }
+}
 
 export async function handlePublicRoutes(
   request: Request,
@@ -26,6 +68,7 @@ export async function handlePublicRoutes(
       {
         ok: true,
         service: 'liem-barber-v7-api',
+        version: '7.5.0',
         db: dbStatus,
         branchesCount,
         timezone: 'Asia/Ho_Chi_Minh',
@@ -39,7 +82,7 @@ export async function handlePublicRoutes(
   if (url.pathname === '/api/v1/public/bootstrap' && request.method === 'GET') {
     if (!env.DB) return jsonResponse({ ok: false, error: 'DB_UNBOUND' }, 503, allowedOrigin);
     const vn = getVnNowParts();
-    const [br, sv, st, bk, art, cfg] = await Promise.all([
+    const [br, sv, st, bk, art, cfg, ann] = await Promise.all([
       env.DB.prepare(
         'SELECT id, code, city, city_name, name, short_name, address, phone, google_map_url, chairs_count, opening_hours, status, taxpayer_id FROM branches ORDER BY rowid'
       ).all(),
@@ -54,9 +97,16 @@ export async function handlePublicRoutes(
       )
         .bind(vn.date)
         .all(),
-      env.DB.prepare('SELECT id, title, category, author, date_label, image_url, description, service_id FROM art_showcase ORDER BY created_at_iso DESC').all(),
+      env.DB.prepare(
+        'SELECT id, title, category, author, date_label, image_url, description, service_id, deleted_at FROM art_showcase ORDER BY created_at_iso DESC'
+      ).all(),
       env.DB.prepare("SELECT key, value_json FROM app_config WHERE key IN ('module_settings', 'hall_of_fame')").all(),
+      env.DB.prepare(
+        'SELECT id, author_name, title, content, is_important, created_at_iso FROM announcements ORDER BY created_at_iso DESC LIMIT 10'
+      ).all(),
     ]);
+    const activeArt = art.results.filter((a) => !a.deleted_at);
+    const deletedArtIds = art.results.filter((a) => Boolean(a.deleted_at)).map((a) => String(a.id));
     return jsonResponse(
       {
         ok: true,
@@ -66,8 +116,10 @@ export async function handlePublicRoutes(
         services: sv.results,
         stylists: st.results,
         occupiedSlots: bk.results,
-        artShowcase: art.results,
+        artShowcase: activeArt,
+        deletedArtIds,
         config: cfg.results,
+        announcements: ann.results,
       },
       200,
       allowedOrigin
@@ -80,12 +132,12 @@ export async function handlePublicRoutes(
     const vn = getVnNowParts();
     const [chairsRes, bookingsRes] = await Promise.all([
       env.DB.prepare(
-        'SELECT id, branch_id, chair_number, status, stylist_id, client_name, started_at_iso, chemical_ends_at_iso FROM pos_chairs WHERE branch_id = ? ORDER BY chair_number'
+        'SELECT id, branch_id, chair_number, status, stylist_id, started_at_iso, chemical_ends_at_iso FROM pos_chairs WHERE branch_id = ? ORDER BY chair_number'
       )
         .bind(branchId)
         .all(),
       env.DB.prepare(
-        "SELECT id, booking_code, slot_time, service_name_vi, customer_name, customer_phone, status FROM appointments WHERE branch_id = ? AND business_date = ? AND status IN ('confirmed', 'checked_in', 'in_service') ORDER BY slot_time ASC"
+        "SELECT id, booking_code, slot_time, status FROM appointments WHERE branch_id = ? AND business_date = ? AND status IN ('confirmed', 'checked_in', 'in_service') ORDER BY slot_time ASC"
       )
         .bind(branchId, vn.date)
         .all(),
@@ -101,7 +153,7 @@ export async function handlePublicRoutes(
     }));
     const safeBookings = bookingsRes.results.map((b, idx) => {
       const rawCode = String(b.booking_code || '');
-      const suffix = rawCode.length >= 3 ? rawCode.slice(-3) : String(idx + 1).padStart(3, '0');
+      const suffix = rawCode.length >= 4 ? rawCode.slice(-4) : String(idx + 1).padStart(3, '0');
       return {
         queue_ticket: `#${suffix}`,
         slot_time: b.slot_time,
@@ -109,6 +161,201 @@ export async function handlePublicRoutes(
       };
     });
     return jsonResponse({ ok: true, vnDate: vn.date, vnTime: vn.hm, chairs: safeChairs, bookings: safeBookings }, 200, allowedOrigin);
+  }
+
+  // Public Booking Lookup + Verified Loyalty (requires exact bookingCode + customerPhone pair, rate-limited)
+  if (url.pathname === '/api/v1/public/bookings/lookup' && request.method === 'POST') {
+    if (!env.DB) return jsonResponse({ ok: false, error: 'DB_UNBOUND' }, 503, allowedOrigin);
+    try {
+      const body = (await request.json()) as { bookingCode?: string; customerPhone?: string };
+      const bookingCode = String(body.bookingCode || '').trim().toUpperCase();
+      const customerPhone = String(body.customerPhone || '').replace(/[\s.-]/g, '');
+      if (bookingCode.length < 5 || !/^0\d{8,10}$/.test(customerPhone)) {
+        return jsonResponse({ ok: false, error: 'INVALID_LOOKUP_INPUT' }, 400, allowedOrigin);
+      }
+      const allowed = await checkPublicRateLimit(env.DB, `lookup:${customerPhone}`);
+      if (!allowed) return jsonResponse({ ok: false, error: 'RATE_LIMITED' }, 429, allowedOrigin);
+
+      const booking = await env.DB.prepare(
+        `SELECT a.id, a.org_id, a.booking_code, a.branch_id, b.name as branch_name, b.address as branch_address,
+                a.business_date, a.slot_time, a.service_id, a.service_name_vi, a.service_price_vnd,
+                a.discount_vnd, a.voucher_code, a.preferred_stylist_id, a.customer_name, a.note, a.status, a.created_at_iso
+         FROM appointments a
+         JOIN branches b ON b.id = a.branch_id
+         WHERE UPPER(a.booking_code) = ? AND a.customer_phone = ?
+         LIMIT 1`
+      )
+        .bind(bookingCode, customerPhone)
+        .first<Record<string, unknown>>();
+      if (!booking) return jsonResponse({ ok: false, error: 'BOOKING_NOT_FOUND' }, 404, allowedOrigin);
+
+      const profile = await env.DB.prepare(
+        'SELECT visits_count, total_spent_vnd FROM customer_profiles WHERE org_id = ? AND phone = ?'
+      )
+        .bind(String(booking.org_id), customerPhone)
+        .first<{ visits_count: number; total_spent_vnd: number }>();
+      const visits = Number(profile?.visits_count ?? 0);
+      const spent = Number(profile?.total_spent_vnd ?? 0);
+      const vip = computeVipTier(visits, spent);
+
+      return jsonResponse(
+        {
+          ok: true,
+          booking: {
+            id: booking.id,
+            bookingCode: booking.booking_code,
+            branchId: booking.branch_id,
+            branchName: booking.branch_name,
+            branchAddress: booking.branch_address,
+            businessDate: booking.business_date,
+            slotTime: booking.slot_time,
+            serviceId: booking.service_id,
+            serviceNameVi: booking.service_name_vi,
+            servicePrice: Number(booking.service_price_vnd || 0),
+            discountAmount: Number(booking.discount_vnd || 0),
+            voucherCode: booking.voucher_code || null,
+            customerName: booking.customer_name,
+            note: booking.note || '',
+            status: booking.status,
+          },
+          loyalty: {
+            visitsCount: visits,
+            totalSpentVnd: spent,
+            tier: vip.tier,
+            nextTierRemainingVisits: vip.nextVisits,
+          },
+        },
+        200,
+        allowedOrigin
+      );
+    } catch {
+      return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400, allowedOrigin);
+    }
+  }
+
+  // Public Booking Cancel (verified bookingCode + customerPhone)
+  if (url.pathname === '/api/v1/public/bookings/cancel' && request.method === 'POST') {
+    if (!env.DB) return jsonResponse({ ok: false, error: 'DB_UNBOUND' }, 503, allowedOrigin);
+    try {
+      const body = (await request.json()) as { bookingCode?: string; customerPhone?: string };
+      const bookingCode = String(body.bookingCode || '').trim().toUpperCase();
+      const customerPhone = String(body.customerPhone || '').replace(/[\s.-]/g, '');
+      if (bookingCode.length < 5 || !/^0\d{8,10}$/.test(customerPhone)) {
+        return jsonResponse({ ok: false, error: 'INVALID_LOOKUP_INPUT' }, 400, allowedOrigin);
+      }
+      const allowed = await checkPublicRateLimit(env.DB, `cancel:${customerPhone}`);
+      if (!allowed) return jsonResponse({ ok: false, error: 'RATE_LIMITED' }, 429, allowedOrigin);
+
+      const bk = await env.DB.prepare(
+        "SELECT id, org_id, branch_id, booking_code, status FROM appointments WHERE UPPER(booking_code) = ? AND customer_phone = ? LIMIT 1"
+      )
+        .bind(bookingCode, customerPhone)
+        .first<{ id: string; org_id: string; branch_id: string; booking_code: string; status: string }>();
+      if (!bk) return jsonResponse({ ok: false, error: 'BOOKING_NOT_FOUND' }, 404, allowedOrigin);
+      if (bk.status !== 'confirmed' && bk.status !== 'checked_in') {
+        return jsonResponse({ ok: false, error: 'BOOKING_NOT_CANCELLABLE' }, 409, allowedOrigin);
+      }
+      const nowIso = new Date().toISOString();
+      const [upd] = await runAtomicBatch(env.DB, [
+        env.DB.prepare(
+          "UPDATE appointments SET status = 'cancelled', revision = revision + 1 WHERE id = ? AND status IN ('confirmed', 'checked_in')"
+        ).bind(bk.id),
+        env.DB.prepare('DELETE FROM voucher_redemptions WHERE booking_id = ?').bind(bk.id),
+        env.DB.prepare(
+          `INSERT INTO audit_events (id, org_id, branch_id, actor_staff_id, actor_role, action, entity_type, entity_id, summary, created_at_iso)
+           VALUES (?, ?, ?, NULL, 'customer', 'BOOKING_CANCELLED_SELF', 'booking', ?, ?, ?)`
+        ).bind(randomId('aud'), bk.org_id, bk.branch_id, bk.id, `Khách tự hủy lịch ${bk.booking_code}`, nowIso),
+      ]);
+      if (Number(upd?.meta?.changes ?? 0) !== 1) {
+        return jsonResponse({ ok: false, error: 'BOOKING_NOT_CANCELLABLE' }, 409, allowedOrigin);
+      }
+      return jsonResponse({ ok: true, id: bk.id, status: 'cancelled' }, 200, allowedOrigin);
+    } catch {
+      return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400, allowedOrigin);
+    }
+  }
+
+  // Public Booking Reschedule (atomic capacity check + slot swap in single statement)
+  if (url.pathname === '/api/v1/public/bookings/reschedule' && request.method === 'POST') {
+    if (!env.DB) return jsonResponse({ ok: false, error: 'DB_UNBOUND' }, 503, allowedOrigin);
+    try {
+      const body = (await request.json()) as {
+        bookingCode?: string;
+        customerPhone?: string;
+        businessDate?: string;
+        slotTime?: string;
+      };
+      const bookingCode = String(body.bookingCode || '').trim().toUpperCase();
+      const customerPhone = String(body.customerPhone || '').replace(/[\s.-]/g, '');
+      const businessDate = String(body.businessDate || '').trim();
+      const slotTime = String(body.slotTime || '').trim();
+      if (bookingCode.length < 5 || !/^0\d{8,10}$/.test(customerPhone)) {
+        return jsonResponse({ ok: false, error: 'INVALID_LOOKUP_INPUT' }, 400, allowedOrigin);
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate) || !/^\d{2}:\d{2}$/.test(slotTime)) {
+        return jsonResponse({ ok: false, error: 'INVALID_SCHEDULE' }, 400, allowedOrigin);
+      }
+      const allowed = await checkPublicRateLimit(env.DB, `resched:${customerPhone}`);
+      if (!allowed) return jsonResponse({ ok: false, error: 'RATE_LIMITED' }, 429, allowedOrigin);
+
+      const vn = getVnNowParts();
+      if (businessDate < vn.date || (businessDate === vn.date && slotTime <= vn.hm)) {
+        return jsonResponse({ ok: false, error: 'PAST_TIME_SLOT' }, 400, allowedOrigin);
+      }
+
+      const bk = await env.DB.prepare(
+        `SELECT a.id, a.org_id, a.branch_id, a.booking_code, a.status, a.preferred_stylist_id, b.chairs_count
+         FROM appointments a JOIN branches b ON b.id = a.branch_id
+         WHERE UPPER(a.booking_code) = ? AND a.customer_phone = ? LIMIT 1`
+      )
+        .bind(bookingCode, customerPhone)
+        .first<{
+          id: string;
+          org_id: string;
+          branch_id: string;
+          booking_code: string;
+          status: string;
+          preferred_stylist_id: string | null;
+          chairs_count: number;
+        }>();
+      if (!bk) return jsonResponse({ ok: false, error: 'BOOKING_NOT_FOUND' }, 404, allowedOrigin);
+      if (bk.status !== 'confirmed' && bk.status !== 'checked_in') {
+        return jsonResponse({ ok: false, error: 'BOOKING_NOT_RESCHEDULABLE' }, 409, allowedOrigin);
+      }
+
+      const nowIso = new Date().toISOString();
+      try {
+        const [upd] = await runAtomicBatch(env.DB, [
+          env.DB.prepare(
+            `UPDATE appointments
+             SET business_date = ?, slot_time = ?, revision = revision + 1
+             WHERE id = ? AND status IN ('confirmed', 'checked_in')
+               AND (
+                 SELECT COUNT(*) FROM appointments
+                 WHERE branch_id = ? AND business_date = ? AND slot_time = ? AND id != ?
+                   AND status NOT IN ('cancelled', 'no_show')
+               ) < ?`
+          ).bind(businessDate, slotTime, bk.id, bk.branch_id, businessDate, slotTime, bk.id, Number(bk.chairs_count)),
+          env.DB.prepare(
+            `INSERT INTO audit_events (id, org_id, branch_id, actor_staff_id, actor_role, action, entity_type, entity_id, summary, created_at_iso)
+             SELECT ?, ?, ?, NULL, 'customer', 'BOOKING_RESCHEDULED_SELF', 'booking', ?, ?, ? WHERE changes() = 1`
+          ).bind(randomId('aud'), bk.org_id, bk.branch_id, bk.id, `Đổi lịch ${bk.booking_code} sang ${slotTime} ${businessDate}`, nowIso),
+        ]);
+        if (Number(upd?.meta?.changes ?? 0) !== 1) {
+          return jsonResponse({ ok: false, error: 'SLOT_FULL' }, 409, allowedOrigin);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (msg.includes('UNIQUE') || msg.includes('uq_d1_appointments_stylist_slot')) {
+          return jsonResponse({ ok: false, error: 'SLOT_STYLIST_TAKEN' }, 409, allowedOrigin);
+        }
+        throw err;
+      }
+
+      return jsonResponse({ ok: true, id: bk.id, businessDate, slotTime }, 200, allowedOrigin);
+    } catch {
+      return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400, allowedOrigin);
+    }
   }
 
   if (url.pathname === '/api/v1/public/bookings' && request.method === 'POST') {
@@ -128,6 +375,7 @@ export async function handlePublicRoutes(
       const consentPublicGallery = body.consentPublicGallery === true;
       const rawClientId = typeof body.id === 'string' ? body.id.trim() : '';
       const clientBookingId = /^[a-zA-Z0-9_-]{6,40}$/.test(rawClientId) ? rawClientId : randomId('bk');
+      const rawClientCode = typeof body.bookingCode === 'string' ? body.bookingCode.trim().toUpperCase() : '';
 
       if (!consentServiceProfile) return jsonResponse({ ok: false, error: 'PDPL_CONSENT_REQUIRED' }, 400, allowedOrigin);
       if (!customerName) return jsonResponse({ ok: false, error: 'INVALID_NAME' }, 400, allowedOrigin);
@@ -183,14 +431,11 @@ export async function handlePublicRoutes(
       const validVoucher = voucherCode === DAILY_VOUCHER_CODE && Number(service.price_vnd) > 0;
       const discountVnd = validVoucher ? Math.min(DAILY_VOUCHER_VALUE, Number(service.price_vnd)) : 0;
 
-      const prefix = `LB-${branch.code}-`;
-      const maxRow = await env.DB.prepare(
-        'SELECT MAX(CAST(substr(booking_code, ?) AS INTEGER)) as max_seq FROM appointments WHERE branch_id = ? AND booking_code LIKE ?'
-      )
-        .bind(prefix.length + 1, branchId, `${prefix}%`)
-        .first<{ max_seq: number | null }>();
-      const seqNum = Math.max(100, Number(maxRow?.max_seq ?? 100)) + 1;
-      const bookingCode = `${prefix}${seqNum}`;
+      // Hard-to-guess booking code format: LB-{CODE}-{4-char-random}
+      const bookingCode =
+        /^LB-[A-Z0-9]{2,8}-[A-Z0-9]{4,8}$/.test(rawClientCode)
+          ? rawClientCode
+          : `LB-${branch.code}-${randomCodeSuffix(4)}`;
       const nowIso = new Date().toISOString();
 
       const stmts = [
@@ -200,7 +445,11 @@ export async function handlePublicRoutes(
             service_id, service_name_vi, service_price_vnd, preferred_stylist_id,
             customer_name, customer_phone, note, voucher_code, discount_vnd,
             consent_service_profile, consent_public_gallery, status, source, revision, created_at_iso
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'confirmed', 'web_booking', 1, ?)`
+          ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'confirmed', 'web_booking', 1, ?
+            WHERE (
+              SELECT COUNT(*) FROM appointments
+              WHERE branch_id = ? AND business_date = ? AND slot_time = ? AND status NOT IN ('cancelled', 'no_show')
+            ) < ?`
         ).bind(
           clientBookingId,
           branch.org_id,
@@ -218,26 +467,46 @@ export async function handlePublicRoutes(
           validVoucher ? DAILY_VOUCHER_CODE : null,
           discountVnd,
           consentPublicGallery ? 1 : 0,
-          nowIso
+          nowIso,
+          branch.id,
+          businessDate,
+          slotTime,
+          Number(branch.chairs_count)
         ),
         env.DB.prepare(
           `INSERT INTO consent_records (id, org_id, branch_id, customer_phone, purpose, granted)
-           VALUES (?, ?, ?, ?, 'service_profile_warranty', 1)`
+           SELECT ?, ?, ?, ?, 'service_profile_warranty', 1 WHERE changes() = 1`
         ).bind(randomId('con'), branch.org_id, branch.id, customerPhone),
         env.DB.prepare(
           `INSERT INTO consent_records (id, org_id, branch_id, customer_phone, purpose, granted)
-           VALUES (?, ?, ?, ?, 'public_gallery_marketing', ?)`
-        ).bind(randomId('con'), branch.org_id, branch.id, customerPhone, consentPublicGallery ? 1 : 0),
+           SELECT ?, ?, ?, ?, 'public_gallery_marketing', ? WHERE EXISTS (SELECT 1 FROM appointments WHERE id = ?)`
+        ).bind(randomId('con'), branch.org_id, branch.id, customerPhone, consentPublicGallery ? 1 : 0, clientBookingId),
         env.DB.prepare(
           `INSERT INTO audit_events (id, org_id, branch_id, actor_staff_id, actor_role, action, entity_type, entity_id, summary, created_at_iso)
-           VALUES (?, ?, ?, NULL, 'customer', 'BOOKING_CREATED_CLOUD', 'booking', ?, ?, ?)`
-        ).bind(randomId('aud'), branch.org_id, branch.id, clientBookingId, `${bookingCode} - ${customerName} (${slotTime} ${businessDate})`, nowIso),
+           SELECT ?, ?, ?, NULL, 'customer', 'BOOKING_CREATED_CLOUD', 'booking', ?, ?, ? WHERE EXISTS (SELECT 1 FROM appointments WHERE id = ?)`
+        ).bind(randomId('aud'), branch.org_id, branch.id, clientBookingId, `${bookingCode} - ${customerName} (${slotTime} ${businessDate})`, nowIso, clientBookingId),
       ];
 
+      if (validVoucher) {
+        // Atomic voucher lock inside the exact same D1 transaction (rolls back entire booking on duplicate redemption)
+        stmts.push(
+          env.DB.prepare(
+            `INSERT INTO voucher_redemptions (org_id, voucher_code, customer_phone, business_date, booking_id, redeemed_at_iso)
+             SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM appointments WHERE id = ?)`
+          ).bind(branch.org_id, DAILY_VOUCHER_CODE, customerPhone, vn.date, clientBookingId, nowIso, clientBookingId)
+        );
+      }
+
       try {
-        await runAtomicBatch(env.DB, stmts);
+        const batchRes = await runAtomicBatch(env.DB, stmts);
+        if (Number(batchRes[0]?.meta?.changes ?? 0) !== 1) {
+          return jsonResponse({ ok: false, error: 'SLOT_FULL' }, 409, allowedOrigin);
+        }
       } catch (insertErr) {
         const msg = insertErr instanceof Error ? insertErr.message : '';
+        if (msg.includes('voucher_redemptions')) {
+          return jsonResponse({ ok: false, error: 'VOUCHER_ALREADY_USED_TODAY' }, 409, allowedOrigin);
+        }
         if (msg.includes('uq_d1_appointments_stylist_slot') || msg.includes('UNIQUE')) {
           return jsonResponse({ ok: false, error: 'SLOT_CONFLICT_RETRY' }, 409, allowedOrigin);
         }

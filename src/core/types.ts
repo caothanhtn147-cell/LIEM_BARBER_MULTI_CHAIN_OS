@@ -202,8 +202,24 @@ export const PosTicketSchema = z.object({
   paidByStaffId: z.string().nullable(),
   reprintCount: z.number().int().min(0),
   revision: z.number().int().min(1),
+  crmNote: z.string().optional(),
+  beforePhotoUrl: z.string().nullable().optional(),
+  afterPhotoUrl: z.string().nullable().optional(),
 });
 export type PosTicket = z.infer<typeof PosTicketSchema>;
+
+export const CustomerProfileSchema = z.object({
+  phone: z.string().min(8),
+  fullName: z.string(),
+  lastBranchId: z.string().nullable().optional(),
+  crmNote: z.string(),
+  lastBeforePhotoUrl: z.string().nullable().optional(),
+  lastAfterPhotoUrl: z.string().nullable().optional(),
+  visitsCount: z.number().int().min(0),
+  totalSpentVnd: z.number().int().min(0),
+  updatedAtIso: z.string(),
+});
+export type CustomerProfile = z.infer<typeof CustomerProfileSchema>;
 
 export const CommissionRecordSchema = z.object({
   id: z.string().min(2),

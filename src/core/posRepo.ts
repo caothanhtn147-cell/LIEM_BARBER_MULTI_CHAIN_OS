@@ -95,7 +95,7 @@ export async function seatClientOnChair(
   session: AuthSession,
   targetDb: LiemBarberV6DB = db
 ): Promise<ChairState> {
-  return targetDb.transaction('rw', [targetDb.chairs, targetDb.bookings, targetDb.services, targetDb.auditEvents], async () => {
+  return targetDb.transaction('rw', [targetDb.chairs, targetDb.bookings, targetDb.services, targetDb.customerProfiles, targetDb.outbox, targetDb.auditEvents], async () => {
     const chair = await targetDb.chairs.get(chairId);
     if (!chair) throw new Error('CHAIR_NOT_FOUND');
     if (!canAccessBranch(session, chair.branchId)) throw new Error('FORBIDDEN_BRANCH');
@@ -155,26 +155,50 @@ export async function seatClientOnChair(
       throw new Error('MISSING_CLIENT_PAYLOAD');
     }
 
+    const cleanPhone = clientPhone.replace(/[\s.-]/g, '');
+    const priorProfile = cleanPhone.length >= 8 ? await targetDb.customerProfiles.get(cleanPhone) : undefined;
+    const mergedCrmNote = note || priorProfile?.crmNote || '';
+    const autoVip = Boolean(priorProfile && priorProfile.visitsCount >= 5);
+
     const updated: ChairState = {
       ...chair,
       status: 'serving',
       stylistId,
       clientName,
-      clientPhone,
+      clientPhone: cleanPhone,
       bookingId,
       ticketId: null,
       startedAtIso: nowIso,
       chemicalEndsAtIso: null,
-      isVip: false,
+      isVip: autoVip,
       isWarranty,
-      crmNote: note,
-      beforePhotoUrl: null,
+      crmNote: mergedCrmNote,
+      beforePhotoUrl: priorProfile?.lastBeforePhotoUrl ?? null,
       afterPhotoUrl: null,
       items: [item],
       tipAmount: 0,
     };
 
     await targetDb.chairs.put(updated);
+    await targetDb.outbox.add({
+      id: generateUniqueId('out'),
+      idempotencyKey: `chr_${chair.id}_${Date.now()}`,
+      branchId: chair.branchId,
+      endpoint: '/api/v1/pos/chairs',
+      payloadJson: JSON.stringify({
+        id: updated.id,
+        branchId: updated.branchId,
+        chairNumber: updated.chairNumber,
+        status: updated.status,
+        stylistId: updated.stylistId,
+        clientName: updated.clientName,
+        startedAtIso: updated.startedAtIso,
+        chemicalEndsAtIso: updated.chemicalEndsAtIso,
+      }),
+      status: 'pending',
+      createdAtIso: nowIso,
+      attempts: 0,
+    });
     await targetDb.auditEvents.add({
       id: generateUniqueId('aud'),
       branchId: chair.branchId,
@@ -197,7 +221,7 @@ export async function submitChairToCashier(
 ): Promise<PosTicket> {
   return targetDb.transaction(
     'rw',
-    [targetDb.chairs, targetDb.branches, targetDb.tickets, targetDb.bookings, targetDb.outbox, targetDb.auditEvents],
+    [targetDb.chairs, targetDb.branches, targetDb.tickets, targetDb.bookings, targetDb.customerProfiles, targetDb.outbox, targetDb.auditEvents],
     async () => {
       const chair = await targetDb.chairs.get(chairId);
       if (!chair || (chair.status !== 'serving' && chair.status !== 'chemical_processing')) {
@@ -268,15 +292,52 @@ export async function submitChairToCashier(
         paidByStaffId: null,
         reprintCount: 0,
         revision: 1,
+        crmNote: chair.crmNote || '',
+        beforePhotoUrl: chair.beforePhotoUrl ?? null,
+        afterPhotoUrl: chair.afterPhotoUrl ?? null,
       };
 
       await targetDb.tickets.add(ticket);
+      const cleanPhone = (chair.clientPhone ?? '').replace(/[\s.-]/g, '');
+      if (cleanPhone.length >= 8 && (chair.crmNote || chair.beforePhotoUrl || chair.afterPhotoUrl)) {
+        const prev = await targetDb.customerProfiles.get(cleanPhone);
+        await targetDb.customerProfiles.put({
+          phone: cleanPhone,
+          fullName: chair.clientName ?? prev?.fullName ?? '',
+          lastBranchId: branch.id,
+          crmNote: chair.crmNote || prev?.crmNote || '',
+          lastBeforePhotoUrl: chair.beforePhotoUrl ?? prev?.lastBeforePhotoUrl ?? null,
+          lastAfterPhotoUrl: chair.afterPhotoUrl ?? prev?.lastAfterPhotoUrl ?? null,
+          visitsCount: prev?.visitsCount ?? 0,
+          totalSpentVnd: prev?.totalSpentVnd ?? 0,
+          updatedAtIso: nowIso,
+        });
+      }
       await targetDb.outbox.add({
         id: generateUniqueId('out'),
         idempotencyKey: `tkt_${ticket.idempotencyKey}`,
         branchId: branch.id,
         endpoint: '/api/v1/pos/tickets',
         payloadJson: JSON.stringify(ticket),
+        status: 'pending',
+        createdAtIso: nowIso,
+        attempts: 0,
+      });
+      await targetDb.outbox.add({
+        id: generateUniqueId('out'),
+        idempotencyKey: `chr_free_${chair.id}_${Date.now()}`,
+        branchId: branch.id,
+        endpoint: '/api/v1/pos/chairs',
+        payloadJson: JSON.stringify({
+          id: chair.id,
+          branchId: branch.id,
+          chairNumber: chair.chairNumber,
+          status: 'available',
+          stylistId: chair.stylistId,
+          clientName: null,
+          startedAtIso: null,
+          chemicalEndsAtIso: null,
+        }),
         status: 'pending',
         createdAtIso: nowIso,
         attempts: 0,
@@ -340,7 +401,7 @@ export async function settlePaymentAtomic(
   if (!canSettleCashier(session)) throw new Error('FORBIDDEN_ROLE');
   return targetDb.transaction(
     'rw',
-    [targetDb.tickets, targetDb.staff, targetDb.commissions, targetDb.inventory, targetDb.outbox, targetDb.auditEvents],
+    [targetDb.tickets, targetDb.staff, targetDb.commissions, targetDb.inventory, targetDb.customerProfiles, targetDb.outbox, targetDb.auditEvents],
     async () => {
       const ticket = await targetDb.tickets.get(input.ticketId);
       if (!ticket) throw new Error('TICKET_NOT_FOUND');
@@ -386,6 +447,23 @@ export async function settlePaymentAtomic(
       };
 
       await targetDb.tickets.put(updated);
+
+      // Update local Customer CRM & Loyalty counter atomically with settlement
+      const cleanPaidPhone = updated.customerPhone.replace(/[\s.-]/g, '');
+      if (cleanPaidPhone.length >= 8) {
+        const prev = await targetDb.customerProfiles.get(cleanPaidPhone);
+        await targetDb.customerProfiles.put({
+          phone: cleanPaidPhone,
+          fullName: updated.customerName || prev?.fullName || '',
+          lastBranchId: updated.branchId,
+          crmNote: updated.crmNote || prev?.crmNote || '',
+          lastBeforePhotoUrl: updated.beforePhotoUrl ?? prev?.lastBeforePhotoUrl ?? null,
+          lastAfterPhotoUrl: updated.afterPhotoUrl ?? prev?.lastAfterPhotoUrl ?? null,
+          visitsCount: (prev?.visitsCount ?? 0) + 1,
+          totalSpentVnd: (prev?.totalSpentVnd ?? 0) + updated.totalAmount,
+          updatedAtIso: nowIso,
+        });
+      }
 
       // Atomic retail stock deduction
       for (const it of updated.items) {
@@ -641,6 +719,16 @@ export async function restockInventoryItem(
   const nowIso = new Date().toISOString();
   const nextQty = Math.max(0, item.qtyOnHand + addQty);
   await targetDb.inventory.update(item.id, { qtyOnHand: nextQty, updatedAtIso: nowIso });
+  await targetDb.outbox.add({
+    id: generateUniqueId('out'),
+    idempotencyKey: `inv_${item.id}_${Date.now()}`,
+    branchId: item.branchId,
+    endpoint: '/api/v1/pos/inventory',
+    payloadJson: JSON.stringify({ serviceId: item.serviceId, deltaQty: addQty }),
+    status: 'pending',
+    createdAtIso: nowIso,
+    attempts: 0,
+  });
   await targetDb.auditEvents.add({
     id: generateUniqueId('aud'),
     branchId: item.branchId,

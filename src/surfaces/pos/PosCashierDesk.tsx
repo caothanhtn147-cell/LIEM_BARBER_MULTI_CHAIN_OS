@@ -94,7 +94,7 @@ export const PosCashierDesk: React.FC<PosCashierDeskProps> = ({
             <button
               type="button"
               onClick={() => setShiftPanelOpen((v) => !v)}
-              className={`btn-tactile inline-flex items-center gap-1.5 px-3 h-9 rounded-lg border text-xs font-bold ${
+              className={`btn-tactile inline-flex items-center gap-1.5 px-3.5 h-11 rounded-xl border text-xs font-bold ${
                 openShift
                   ? 'border-heritage-sage/50 bg-heritage-sageSoft/40 text-heritage-ivory'
                   : 'border-heritage-brass/40 bg-heritage-walnut text-heritage-brass'
@@ -170,7 +170,7 @@ export const PosCashierDesk: React.FC<PosCashierDeskProps> = ({
                 key={f}
                 type="button"
                 onClick={() => onChangeFilter(f)}
-                className={`px-2.5 h-8 rounded font-semibold ${billFilter === f ? 'bg-heritage-brass text-heritage-ink' : 'text-heritage-parchment'}`}
+                className={`px-3 h-10 rounded-lg font-semibold ${billFilter === f ? 'bg-heritage-brass text-heritage-ink' : 'text-heritage-parchment'}`}
               >
                 {label}
               </button>
@@ -184,7 +184,7 @@ export const PosCashierDesk: React.FC<PosCashierDeskProps> = ({
               key={m}
               type="button"
               onClick={() => onChangeMethod(m)}
-              className={`btn-tactile h-9 rounded-lg border text-xs font-semibold ${
+              className={`btn-tactile h-11 rounded-xl border text-xs font-semibold ${
                 selectedMethod === m
                   ? 'bg-heritage-walnut border-heritage-brass text-heritage-brass'
                   : 'bg-heritage-ink border-heritage-ivory/10 text-heritage-parchment'
@@ -243,7 +243,7 @@ export const PosCashierDesk: React.FC<PosCashierDeskProps> = ({
                     <button
                       type="button"
                       onClick={() => onSettleTicket(tk)}
-                      className="btn-tactile flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-heritage-brass text-heritage-ink text-xs font-bold hover:bg-heritage-brassHover"
+                      className="btn-tactile flex-1 inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl bg-heritage-brass text-heritage-ink text-xs font-bold hover:bg-heritage-brassHover"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>{t(locale, 'posConfirmCollect')}</span>

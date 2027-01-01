@@ -453,4 +453,135 @@ describe('LIEM BARBER OS V7.0 Enterprise — Soul & Architecture Invariants', ()
     );
     expect(bossHq.status).toBe(201);
   });
+
+  it('enforces V7.5 booking code entropy, atomic daily voucher lockout, and verified lookup/cancel/reschedule contracts', async () => {
+    const voucherLocks = new Set<string>();
+    const rateHits = new Map<string, number>();
+    const bookings = new Map<string, { id: string; org_id: string; branch_id: string; booking_code: string; business_date: string; slot_time: string; customer_phone: string; status: string }>();
+
+    const v75Db: D1DatabaseLike = {
+      prepare(sql: string) {
+        const q = sql.trim().replace(/\s+/g, ' ');
+        const makeStmt = (params: unknown[]): D1PreparedStatement => ({
+          bind: (...args: unknown[]) => makeStmt(args),
+          first: async <T = Record<string, unknown>>() => {
+            if (q.includes('INSERT INTO public_rate_limits')) {
+              const key = String(params[0]);
+              const next = (rateHits.get(key) ?? 0) + 1;
+              rateHits.set(key, next);
+              return { attempts: next } as T;
+            }
+            if (q.includes('FROM branches WHERE id = ?')) return { id: 'b_q1', org_id: 'org_liem_barber', code: 'HCMQ1', chairs_count: 4 } as T;
+            if (q.includes('FROM services WHERE id = ?')) return { id: 'srv_signature', name_vi: 'Combo Signature', price_vnd: 150000 } as T;
+            if (q.includes('FROM appointments WHERE id = ?')) return null;
+            if (q.includes('FROM appointments a JOIN branches b')) {
+              const code = String(params[0]);
+              const phone = String(params[1]);
+              const found = [...bookings.values()].find((b) => b.booking_code === code && b.customer_phone === phone);
+              if (!found) return null;
+              return { ...found, branch_name: 'Quận 1', branch_address: '51 Đặng Dung', service_id: 'srv_signature', service_name_vi: 'Combo Signature', service_price_vnd: 150000, discount_vnd: 20000, voucher_code: 'LIEM20K', customer_name: 'Khách V75', note: '', chairs_count: 4 } as T;
+            }
+            if (q.includes('FROM appointments WHERE UPPER(booking_code) = ?')) {
+              const code = String(params[0]);
+              const phone = String(params[1]);
+              return ([...bookings.values()].find((b) => b.booking_code === code && b.customer_phone === phone) ?? null) as T;
+            }
+            if (q.includes('FROM customer_profiles')) return { visits_count: 3, total_spent_vnd: 450000 } as T;
+            return null;
+          },
+          all: async <T = Record<string, unknown>>() => ({ results: [] as T[], success: true }),
+          run: async () => {
+            if (q.startsWith('INSERT INTO appointments')) {
+              const [id, org_id, branch_id, booking_code, business_date, slot_time] = params;
+              const customer_phone = String(params[11]);
+              bookings.set(String(id), { id: String(id), org_id: String(org_id), branch_id: String(branch_id), booking_code: String(booking_code), business_date: String(business_date), slot_time: String(slot_time), customer_phone, status: 'confirmed' });
+              return { success: true, meta: { changes: 1 } };
+            }
+            if (q.startsWith('INSERT INTO voucher_redemptions')) {
+              const key = `${params[0]}:${params[1]}:${params[2]}:${params[3]}`;
+              if (voucherLocks.has(key)) throw new Error('UNIQUE constraint failed: voucher_redemptions');
+              voucherLocks.add(key);
+              return { success: true, meta: { changes: 1 } };
+            }
+            if (q.startsWith('UPDATE appointments SET business_date')) {
+              const [date, slot, id] = params;
+              const bk = bookings.get(String(id));
+              if (!bk) return { success: true, meta: { changes: 0 } };
+              bk.business_date = String(date);
+              bk.slot_time = String(slot);
+              return { success: true, meta: { changes: 1 } };
+            }
+            if (q.startsWith("UPDATE appointments SET status = 'cancelled'")) {
+              const bk = bookings.get(String(params[0]));
+              if (!bk) return { success: true, meta: { changes: 0 } };
+              bk.status = 'cancelled';
+              return { success: true, meta: { changes: 1 } };
+            }
+            if (q.startsWith('DELETE FROM voucher_redemptions')) {
+              voucherLocks.clear();
+              return { success: true, meta: { changes: 1 } };
+            }
+            return { success: true, meta: { changes: 1 } };
+          },
+        });
+        return makeStmt([]);
+      },
+      async batch<T = D1RunResult>(stmts: D1PreparedStatement[]): Promise<T[]> {
+        const snapshotBookings = new Map([...bookings.entries()].map(([k, v]) => [k, { ...v }]));
+        const snapshotVouchers = new Set(voucherLocks);
+        try {
+          const out: D1RunResult[] = [];
+          for (const st of stmts) out.push(await st.run());
+          return out as T[];
+        } catch (err) {
+          bookings.clear();
+          for (const [k, v] of snapshotBookings.entries()) bookings.set(k, v);
+          voucherLocks.clear();
+          for (const v of snapshotVouchers) voucherLocks.add(v);
+          throw err;
+        }
+      },
+    };
+
+    const env = { DB: v75Db, JWT_SIGNING_SECRET: 'test-jwt-secret-key-v75-minimum-32-chars', ALLOWED_ORIGIN: 'https://liembarbershop-os.pages.dev' };
+    const bookBody = {
+      branchId: 'b_q1',
+      businessDate: '2029-12-30',
+      slotTime: '14:00',
+      serviceId: 'srv_signature',
+      customerName: 'Khách V75',
+      customerPhone: '0909888777',
+      voucherCode: 'LIEM20K',
+      consentServiceProfile: true,
+    };
+
+    // 1. First booking with LIEM20K succeeds with hard-to-guess code
+    const r1 = await worker.fetch(new Request('https://api.test/api/v1/public/bookings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bookBody) }), env);
+    expect(r1.status).toBe(201);
+    const j1 = (await r1.json()) as { bookingCode: string; discountVnd: number };
+    expect(j1.bookingCode).toMatch(/^LB-HCMQ1-[A-Z0-9]{4}$/);
+    expect(j1.discountVnd).toBe(20000);
+
+    // 2. Second booking same phone same day with LIEM20K MUST reject 409 & roll back booking
+    const r2 = await worker.fetch(new Request('https://api.test/api/v1/public/bookings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...bookBody, slotTime: '15:00' }) }), env);
+    expect(r2.status).toBe(409);
+    const j2 = (await r2.json()) as { error: string };
+    expect(j2.error).toBe('VOUCHER_ALREADY_USED_TODAY');
+    expect(bookings.size).toBe(1);
+
+    // 3. Lookup with wrong phone -> 404; right code + phone -> 200 with verified SILVER MEMBER loyalty
+    const badLookup = await worker.fetch(new Request('https://api.test/api/v1/public/bookings/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bookingCode: j1.bookingCode, customerPhone: '0909000000' }) }), env);
+    expect(badLookup.status).toBe(404);
+    const okLookup = await worker.fetch(new Request('https://api.test/api/v1/public/bookings/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bookingCode: j1.bookingCode, customerPhone: '0909888777' }) }), env);
+    expect(okLookup.status).toBe(200);
+    const lookupJson = (await okLookup.json()) as { loyalty: { tier: string; visitsCount: number } };
+    expect(lookupJson.loyalty.tier).toBe('SILVER MEMBER');
+    expect(lookupJson.loyalty.visitsCount).toBe(3);
+
+    // 4. Reschedule & Cancel succeed atomically
+    const resched = await worker.fetch(new Request('https://api.test/api/v1/public/bookings/reschedule', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bookingCode: j1.bookingCode, customerPhone: '0909888777', businessDate: '2029-12-30', slotTime: '16:30' }) }), env);
+    expect(resched.status).toBe(200);
+    const cancel = await worker.fetch(new Request('https://api.test/api/v1/public/bookings/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bookingCode: j1.bookingCode, customerPhone: '0909888777' }) }), env);
+    expect(cancel.status).toBe(200);
+  });
 });

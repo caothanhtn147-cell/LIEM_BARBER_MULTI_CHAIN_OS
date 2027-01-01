@@ -60,6 +60,16 @@ export interface CreateBookingInput {
   source?: 'web_booking' | 'walk_in' | 'zalo_oa';
 }
 
+function randomBookingTag(): string {
+  const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const b = new Uint8Array(4);
+    crypto.getRandomValues(b);
+    return Array.from(b, (v) => chars[v % chars.length]).join('');
+  }
+  return Math.random().toString(36).slice(2, 6).toUpperCase();
+}
+
 export async function createBookingTransactional(
   input: CreateBookingInput,
   targetDb: LiemBarberV6DB = db
@@ -109,16 +119,11 @@ export async function createBookingTransactional(
         ? Math.min(Math.max(0, Math.floor(input.discountAmount)), VALID_VOUCHER_CAP_VND, service.price)
         : 0;
 
-      const existingBranchBookings = await targetDb.bookings.where('branchId').equals(branch.id).toArray();
-      const maxSeq = existingBranchBookings.reduce((mx, b) => {
-        const m = b.bookingCode.match(/(\d+)$/);
-        return Math.max(mx, m ? Number.parseInt(m[1], 10) : 100);
-      }, 100);
       const nowIso = new Date().toISOString();
 
       const booking: Booking = {
         id: generateUniqueId('bk'),
-        bookingCode: `LB-${branch.code}-${maxSeq + 1}`,
+        bookingCode: `LB-${branch.code}-${randomBookingTag()}`,
         branchId: branch.id,
         businessDate: input.businessDate,
         slotTime: input.slotTime,

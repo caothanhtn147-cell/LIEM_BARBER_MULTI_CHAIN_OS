@@ -52,7 +52,7 @@ export const PosChairGrid: React.FC<PosChairGridProps> = ({
                 key={k}
                 type="button"
                 onClick={() => setFilter(k)}
-                className={`px-2 py-1 rounded font-semibold ${
+                className={`px-3 h-10 rounded-lg font-semibold ${
                   filter === k ? 'bg-heritage-brass text-heritage-ink' : 'text-heritage-parchment'
                 }`}
               >
@@ -144,7 +144,7 @@ export const PosChairGrid: React.FC<PosChairGridProps> = ({
                 <button
                   type="button"
                   onClick={() => onSeatBooking(bk)}
-                  className="btn-tactile shrink-0 px-3 h-9 rounded-lg bg-heritage-brass text-heritage-ink text-xs font-bold hover:bg-heritage-brassHover"
+                  className="btn-tactile shrink-0 px-3.5 h-11 rounded-xl bg-heritage-brass text-heritage-ink text-xs font-bold hover:bg-heritage-brassHover"
                 >
                   {t(locale, 'posSeatOnChair')}
                 </button>

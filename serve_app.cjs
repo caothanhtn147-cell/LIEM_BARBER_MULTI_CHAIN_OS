@@ -32,7 +32,7 @@ function sendSecurityHeaders(res, relPath) {
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self)');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://liem-barber-v6-api.caothanhtn147.workers.dev; media-src 'self' https://streams.fluxfm.de https://ice1.somafm.com https://dublab.out.airtime.pro https://stream.zeno.fm; object-src 'none'; frame-ancestors 'none'"
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://liem-barber-v6-api.caothanhtn147.workers.dev; media-src 'self' https://streams.fluxfm.de https://*.streamabc.net https://ice1.somafm.com https://*.somafm.com https://dublab.out.airtime.pro https://stream.zeno.fm https://*.zeno.fm; object-src 'none'; frame-ancestors 'none'"
   );
   // Only content-hashed /assets/* and immutable /fonts/* receive long-lived immutable cache
   const isImmutable = relPath.startsWith('assets/') || relPath.startsWith('fonts/');

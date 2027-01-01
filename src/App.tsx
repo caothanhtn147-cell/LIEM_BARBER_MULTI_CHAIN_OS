@@ -16,13 +16,19 @@ import {
   SEED_SERVICES,
 } from './core/seedData';
 import { canAccessBranch, canAccessSurface, clearSession, loadVerifiedSession } from './core/auth';
-import { flushOutboxToCloud, pullStaffStateFromCloud, setCloudJwt } from './core/cloudSync';
+import {
+  LiveOccupiedSlot,
+  flushOutboxToCloud,
+  hydratePublicFromCloud,
+  pullStaffStateFromCloud,
+  setCloudJwt,
+} from './core/cloudSync';
+import { DEFAULT_THEME_ID, LIVING_THEMES } from './core/themes';
 import { tactileAudio } from './core/audio';
 import { t } from './core/i18n';
 import { AppShellHeader } from './components/AppShellHeader';
 import { StaffAuthGate } from './components/StaffAuthGate';
 import { LivingBackdrop } from './components/LivingBackdrop';
-import { ChicanoRadioDock } from './components/ChicanoRadioDock';
 import { FeedbackModal } from './components/FeedbackModal';
 
 const BookingSurface = lazy(() => import('./surfaces/BookingSurface').then((m) => ({ default: m.BookingSurface })));
@@ -54,7 +60,11 @@ export default function App() {
   const [route, setRoute] = useState<SurfaceRoute>(initialLoc.route);
   const [branchParam, setBranchParam] = useState<string | undefined>(initialLoc.branchParam);
   const [locale, setLocale] = useState<Locale>(() => (localStorage.getItem('LIEM_V6_LOCALE') === 'en' ? 'en' : 'vi'));
-  const [themeId, setThemeId] = useState<ThemeId>(() => (localStorage.getItem(THEME_STORAGE_KEY) as ThemeId) || 'heritage');
+  const [themeId, setThemeId] = useState<ThemeId>(() => {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY) as ThemeId | null;
+    return saved && LIVING_THEMES.some((th) => th.id === saved) ? saved : DEFAULT_THEME_ID;
+  });
+  const [liveOccupiedSlots, setLiveOccupiedSlots] = useState<LiveOccupiedSlot[]>([]);
   const [themeScaleMode, setThemeScaleMode] = useState<ThemeScaleMode>(
     () => (localStorage.getItem(THEME_SCALE_STORAGE_KEY) === 'cover' ? 'cover' : 'contain')
   );
@@ -287,6 +297,8 @@ export default function App() {
       setSession(verified);
       setReady(true);
       if (typeof navigator === 'undefined' || navigator.onLine) {
+        const boot = await hydratePublicFromCloud();
+        if (mounted && boot.ok) setLiveOccupiedSlots(boot.occupiedSlots);
         await flushOutboxToCloud();
         if (verified) await pullStaffStateFromCloud(verified.branchId);
       }
@@ -295,6 +307,7 @@ export default function App() {
     const onOnline = () => {
       setIsOnline(true);
       void flushOutboxToCloud();
+      void hydratePublicFromCloud().then((b) => { if (b.ok) setLiveOccupiedSlots(b.occupiedSlots); });
     };
     const onOffline = () => setIsOnline(false);
     const onPopState = () => {
@@ -313,6 +326,17 @@ export default function App() {
       window.removeEventListener('popstate', onPopState);
     };
   }, []);
+
+  // Auto-refresh staff/HQ state every 25s while on operational routes for real multi-device coherence
+  useEffect(() => {
+    if (!session || (route !== 'pos' && route !== 'hq')) return;
+    const id = window.setInterval(() => {
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        void flushOutboxToCloud().then(() => pullStaffStateFromCloud(session.branchId));
+      }
+    }, 25_000);
+    return () => window.clearInterval(id);
+  }, [session, route]);
 
   const navigate = useCallback((nextRoute: SurfaceRoute) => {
     const targetPath = `/${nextRoute}`;
@@ -351,12 +375,16 @@ export default function App() {
           services={services}
           staff={publicStylists}
           bookings={publicBookings}
+          liveOccupiedSlots={liveOccupiedSlots}
           artShowcase={artShowcase}
           hallOfFame={hallOfFame}
           modules={modules}
           initialBranchId={branchParam}
           onOpenFeedback={() => setFeedbackOpen(true)}
-          onDataChanged={() => void triggerSync()}
+          onDataChanged={() => {
+            void triggerSync();
+            void hydratePublicFromCloud().then((b) => { if (b.ok) setLiveOccupiedSlots(b.occupiedSlots); });
+          }}
         />
       );
     }
@@ -502,8 +530,6 @@ export default function App() {
           {renderSurface()}
         </Suspense>
       </main>
-
-      <ChicanoRadioDock locale={locale} enabled={modules.enableRadio} />
 
       <FeedbackModal
         open={feedbackOpen}
